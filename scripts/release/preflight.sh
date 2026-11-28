@@ -12,7 +12,7 @@ set -u
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 QUICK=0; TESTS=0
 for a in "$@"; do case "$a" in --quick) QUICK=1 ;; --tests) TESTS=1 ;; *) echo "unknown option $a"; exit 2 ;; esac; done
-mkdir -p "$STATE_DIR"; : > "$STATE_DIR/main_hashes.txt"
+mkdir -p "$STATE_DIR"; : >> "$STATE_DIR/main_hashes.txt"   # kept between runs: the first line of a repository is its main BEFORE the release
 
 echo "== repositories, branches and tags"
 for row in $(manifest_rows | tr '\t' '|'); do
@@ -24,6 +24,11 @@ for row in $(manifest_rows | tr '\t' '|'); do
   # a file-mode change that is not a content change does not count (mounted folders flip the execute bit)
   dirty="$(git_in "$path" -c core.fileMode=false status --porcelain | wc -l | tr -d ' ')"
   [ "$dirty" = "0" ] && ok "$name: clean, $branch -> main ($(git_in "$path" rev-list --count main.."$branch") commits)" || bad "$name: $dirty uncommitted change(s)"
+  # already released: the branch is in main and the tag (if any) is on main -> nothing left to check for this repository
+  if git_in "$path" merge-base --is-ancestor "$branch" main 2>/dev/null && { [ "$tag" = "-" ] || [ "$(git_in "$path" rev-parse -q --verify "refs/tags/$tag^{commit}")" = "$(git_in "$path" rev-parse main)" ] || git_in "$path" merge-base --is-ancestor "refs/tags/$tag^{commit}" main 2>/dev/null; }; then
+    ok "$name: already released ($branch is in main${tag:+, tag $tag on main})"
+    continue
+  fi
   if [ "$mode" = "ff" ]; then
     git_in "$path" merge-base --is-ancestor main "$branch" && ok "$name: main is an ancestor of $branch (fast-forward possible)" || bad "$name: not a fast-forward"
   else
@@ -32,7 +37,7 @@ for row in $(manifest_rows | tr '\t' '|'); do
   if [ "$tag" != "-" ]; then
     git_in "$path" rev-parse -q --verify "refs/tags/$tag" >/dev/null && bad "$name: tag $tag already exists" || ok "$name: tag $tag is free"
   fi
-  echo "$name $(git_in "$path" rev-parse main)" >> "$STATE_DIR/main_hashes.txt"
+  grep -q "^$name " "$STATE_DIR/main_hashes.txt" || echo "$name $(git_in "$path" rev-parse main)" >> "$STATE_DIR/main_hashes.txt"
 done
 echo "  main hashes recorded in $STATE_DIR/main_hashes.txt"
 
