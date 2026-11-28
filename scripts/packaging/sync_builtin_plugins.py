@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import urllib.error
@@ -49,7 +50,13 @@ def plugins_hash(plugins: list) -> str:
 
 
 def _get(url: str) -> bytes:
-    request = urllib.request.Request(url, headers={"User-Agent": "ysocial-sync"})
+    headers = {"User-Agent": "ysocial-sync"}
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    if token and url.startswith("https://api.github.com/"):
+        headers["Authorization"] = (
+            f"Bearer {token}"  # the unauthenticated API allows 60 calls an hour per address
+        )
+    request = urllib.request.Request(url, headers=headers)
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
             return response.read()
@@ -82,10 +89,48 @@ def from_checkout(path: Path) -> tuple[dict, str]:
     return json.loads(source.read_text(encoding="utf-8")), git("rev-parse", "HEAD")
 
 
+def _resolve_with_git(ref: str) -> str | None:
+    """The commit a branch or tag of the registry points at, from ``git ls-remote``; ``None`` if it cannot tell."""
+    if len(ref) == 40 and all(c in "0123456789abcdef" for c in ref):
+        return ref
+    try:
+        out = subprocess.run(
+            [
+                "git",
+                "ls-remote",
+                f"https://github.com/{REPO}.git",
+                f"refs/heads/{ref}",
+                f"refs/tags/{ref}^{{}}",
+                f"refs/tags/{ref}",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=True,
+        ).stdout
+    except (subprocess.SubprocessError, OSError):
+        return None
+    refs = {}
+    for line in out.splitlines():
+        sha, _, name = line.partition("\t")
+        refs[name] = sha
+    for name in (f"refs/heads/{ref}", f"refs/tags/{ref}^{{}}", f"refs/tags/{ref}"):
+        if name in refs:
+            return refs[name]
+    return None
+
+
 def from_github(ref: str) -> tuple[dict, str]:
     """``builtin.json`` of the registry at *ref* (commit, tag or branch), and its commit."""
-    info = json.loads(_get(f"https://api.github.com/repos/{REPO}/commits/{ref}"))
-    commit = info["sha"]
+    try:
+        commit = json.loads(_get(f"https://api.github.com/repos/{REPO}/commits/{ref}"))[
+            "sha"
+        ]
+    except SyncError as exc:
+        # rate limited (or the API is unreachable): resolve the branch or tag with git, which has no such limit
+        commit = _resolve_with_git(ref)
+        if commit is None:
+            raise exc
     raw = _get(f"https://raw.githubusercontent.com/{REPO}/{commit}/{SOURCE_FILE}")
     return json.loads(raw.decode("utf-8")), commit
 

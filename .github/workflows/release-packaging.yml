@@ -53,6 +53,8 @@ jobs:
       # one source of truth: the built-in plugin list lives in the plugin registry and
       # the copy packaged here is generated; a release must carry the registry's latest
       - name: Built-in plugins are in sync with the plugin registry
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}  # the unauthenticated GitHub API is rate limited per runner address
         run: |
           python3 scripts/packaging/sync_builtin_plugins.py --verify
           python3 scripts/packaging/sync_builtin_plugins.py --check-latest
@@ -92,7 +94,7 @@ jobs:
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json, os
           all_ = [
-              {"os": "macos-14", "label": "macos-arm64", "bundles": "dmg"},
+              {"os": "macos-15", "label": "macos-arm64", "bundles": "dmg"},
               {"os": "macos-15-intel", "label": "macos-x64", "bundles": "dmg"},
               {"os": "windows-latest", "label": "windows-x64", "bundles": "nsis"},
               {"os": "ubuntu-24.04", "label": "linux-x64", "bundles": "appimage,deb"},
