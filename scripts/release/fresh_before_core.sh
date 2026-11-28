@@ -10,7 +10,8 @@ set -u
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 CORE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 mkdir -p "$STATE_DIR"
-sed -e '/^YSocial:/!s/:\(pre-merge-[a-z0-9]*\|decouple-zero\|platform-decoupling\)/:main/' \
+# sed -E (not \| in a basic expression): the same on macOS and Linux
+sed -E -e '/^YSocial:/!s/:(pre-merge-[a-z0-9]+|decouple-zero|platform-decoupling)/:main/' \
     -e '/^YSocial:/s/:.*$/:decouple-zero/' \
     -e "s#^HERE=.*#HERE=$CORE#" "$CORE/scripts/dev/fresh_install_check.sh" > "$STATE_DIR/fresh_precore.sh"
 grep -E "^(YSocial|YServer|YCreator):" "$STATE_DIR/fresh_precore.sh"
