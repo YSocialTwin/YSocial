@@ -12,6 +12,7 @@ from flask import current_app, g, request
 from sqlalchemy import select
 
 from y_web import db
+from y_web.src.experiment.current import remember as remember_experiment
 
 
 def get_db_bind_key_for_exp(exp_id):
@@ -29,57 +30,54 @@ def get_db_bind_key_for_exp(exp_id):
     return f"db_exp_{exp_id}"
 
 
-def _is_im_experiment_id(exp_id) -> bool:
-    """Whether ``exp_id`` is an instant messaging experiment (False when it cannot be told)."""
-    from y_web.src.im import is_im_platform
+def _provider_of_experiment_id(exp_id):
+    """Provider of the platform of ``exp_id`` (the generic one when it cannot be told)."""
+    from y_web.platforms import registry
 
     try:
         from y_web.src.models import Exps
 
-        platform = db.session.scalar(select(Exps.platform_type).filter_by(idexp=exp_id))
+        platform, simulator = db.session.execute(
+            select(Exps.platform_type, Exps.simulator_type).filter_by(idexp=exp_id)
+        ).one()
     except Exception:
-        return False
-    return is_im_platform(platform)
+        platform, simulator = None, None
+    return registry.resolve(platform, simulator)
 
 
-def _is_dating_experiment_id(exp_id) -> bool:
-    """Whether ``exp_id`` is a dating experiment (False when it cannot be told)."""
-    from y_web.src.dating import is_dating_platform
-
-    try:
-        from y_web.src.models import Exps
-
-        platform = db.session.scalar(select(Exps.platform_type).filter_by(idexp=exp_id))
-    except Exception:
-        return False
-    return is_dating_platform(platform)
+def _owns_database_experiment_id(exp_id) -> bool:
+    """Whether ``exp_id`` belongs to a platform that keeps its own database (False when it cannot be told)."""
+    return _provider_of_experiment_id(exp_id).owns_database
 
 
 def _is_scenario_design_request(exp_id) -> bool:
-    """Whether this request is a Scenario Design one for an instant messaging experiment.
+    """Whether this request is a Scenario Design one for a platform whose runtime owns its database.
 
-    The runtime owns an instant messaging database, so the drafts of Scenario Design live in a sidecar database of
-    the experiment folder: for these requests (and only these) ``db_exp`` points at it.
+    The runtime owns that database, so the drafts of Scenario Design live in a sidecar database of the experiment
+    folder: for these requests (and only these) ``db_exp`` points at it.
     """
     try:
         blueprint = request.blueprint
     except RuntimeError:
         return False
-    return blueprint == "scenario_design" and _is_im_experiment_id(exp_id)
+    return (
+        blueprint == "scenario_design"
+        and _provider_of_experiment_id(exp_id).scenario_sidecar_file is not None
+    )
 
 
 def get_scenario_bind_key_for_exp(exp_id):
-    """Bind key of the Scenario Design sidecar of an instant messaging experiment."""
+    """Bind key of the Scenario Design sidecar of an experiment whose runtime owns its database."""
     return f"{get_db_bind_key_for_exp(exp_id)}_sd"
 
 
 def register_scenario_sidecar(app, exp_id, db_name):
-    """Register the Scenario Design sidecar database of an instant messaging experiment (no schema is applied:
+    """Register the Scenario Design sidecar database of an experiment (no schema is applied:
     the plugin creates its own tables). Nothing is registered until the run has its database, as for the other
     platforms. Returns the bind key, or ``None``."""
-    from y_web.src.im.scenario import SCENARIO_DB_FILE
     from y_web.src.system.path_utils import get_writable_path
 
+    sidecar_file = _provider_of_experiment_id(exp_id).scenario_sidecar_file
     folder = os.path.dirname(os.path.join("y_web", db_name))
     if not os.path.isfile(
         get_writable_path(os.path.join(folder, "database_server.db"))
@@ -87,7 +85,7 @@ def register_scenario_sidecar(app, exp_id, db_name):
         return None
     bind_key = get_scenario_bind_key_for_exp(exp_id)
     app.config["SQLALCHEMY_BINDS"][bind_key] = "sqlite:///" + get_writable_path(
-        os.path.join(folder, SCENARIO_DB_FILE)
+        os.path.join(folder, sidecar_file)
     )
     return bind_key
 
@@ -101,23 +99,12 @@ def register_experiment_database(app, exp_id, db_name):
         exp_id: Experiment ID
         db_name: Database name or path (e.g., "experiments/uid/database_server.db")
     """
-    # An instant messaging experiment owns its database: never bind it as ``db_exp`` nor touch its schema.
-    if _is_im_experiment_id(exp_id):
-        from y_web.src.im.analytics import is_derived_db_name
-
-        if not is_derived_db_name(db_name):
-            return
-        # the derived analytics database is YWeb's own and has only the tables its data fills: bind it
-        # without applying the YSocial schema (the pages detect their tables by presence)
-        from y_web.src.system.path_utils import get_writable_path
-
-        app.config["SQLALCHEMY_BINDS"][get_db_bind_key_for_exp(exp_id)] = (
-            "sqlite:///" + get_writable_path(os.path.join("y_web", db_name))
-        )
+    # A platform may bind the database itself (or deliberately leave it unbound)
+    if _provider_of_experiment_id(exp_id).bind_database(app, exp_id, db_name):
         return
 
-    # A dating experiment owns its database too: it is read by the observer in read-only mode, never bound.
-    if _is_dating_experiment_id(exp_id):
+    # A platform with its own database (a platform's own, say) is read by its observer in read-only mode, never bound.
+    if _owns_database_experiment_id(exp_id):
         return
 
     bind_key = get_db_bind_key_for_exp(exp_id)
@@ -258,6 +245,7 @@ def setup_experiment_context():
 
     if exp_id:
         g.current_exp_id = exp_id
+        remember_experiment(exp_id)
         bind_key = get_db_bind_key_for_exp(exp_id)
 
         # Verify the bind exists
@@ -266,7 +254,7 @@ def setup_experiment_context():
             from y_web.src.models import Exps
 
             # Bind the explicit experiment referenced by the route even if it is not
-            # currently active, so direct admin/forum routes never fall back to the
+            # currently active, so direct admin/platform routes never fall back to the
             # legacy dummy bind.
             exp = db.session.scalars(select(Exps).filter_by(idexp=exp_id)).first()
             if exp:

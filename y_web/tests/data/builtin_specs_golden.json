@@ -65,7 +65,7 @@
     "source": "builtin",
     "description": "Hosts the microblogging platform the agents interact with (server side).",
     "authors": [],
-    "min_ysocial_version": null
+    "min_ysocial_version": "4.1.0"
   },
   {
     "key": "forum_client",
@@ -133,7 +133,7 @@
     "source": "builtin",
     "description": "Hosts the forum platform the agents interact with (server side).",
     "authors": [],
-    "min_ysocial_version": null
+    "min_ysocial_version": "4.1.0"
   },
   {
     "key": "hpc_simulator",
@@ -202,7 +202,7 @@
     "source": "builtin",
     "description": "Simulation runtime for photo-sharing experiments, with an Instagram-like platform.",
     "authors": [],
-    "min_ysocial_version": null
+    "min_ysocial_version": "4.1.0"
   },
   {
     "key": "instant_messaging",
@@ -237,7 +237,7 @@
     "source": "builtin",
     "description": "Simulation runtime for instant-messaging experiments, with Telegram-like chats, groups, channels and forum topics.",
     "authors": [],
-    "min_ysocial_version": null
+    "min_ysocial_version": "4.1.0"
   },
   {
     "key": "dating",
@@ -272,7 +272,42 @@
     "source": "builtin",
     "description": "Simulation runtime for Tinder-like dating experiments: profiles, swipes, mutual matches, private conversations and interchangeable matching recommenders.",
     "authors": [],
-    "min_ysocial_version": null
+    "min_ysocial_version": "4.1.0"
+  },
+  {
+    "key": "creator",
+    "group": "creator",
+    "group_label": "Creator Economy",
+    "category": "simulation_runtimes",
+    "category_label": "Simulation Runtime Stack",
+    "label": "YCreator",
+    "path": "YCreator",
+    "github_repo": "YSocialTwin/YCreator",
+    "repo_url": "https://github.com/YSocialTwin/YCreator.git",
+    "default_branch": "main",
+    "install_commands": [
+      [
+        "python",
+        "-m",
+        "pip",
+        "install",
+        "-r",
+        "requirements.txt"
+      ]
+    ],
+    "validate_entrypoints": [
+      "run_server.py",
+      "run_client.py",
+      "requirements.txt"
+    ],
+    "validate_import": "YCreator",
+    "is_private": false,
+    "visible_to_usernames": [],
+    "trust": "official",
+    "source": "builtin",
+    "description": "Simulation runtime for creator-economy experiments: creators publish free and paid content, fans subscribe, tip and write, and a double-entry ledger of virtual credits keeps every transfer verifiable.",
+    "authors": [],
+    "min_ysocial_version": "4.1.0"
   },
   {
     "key": "forum_hpc",
@@ -307,7 +342,7 @@
     "source": "builtin",
     "description": "Ray runtime for Reddit-style forum experiments: threads, comments, votes, follows and interchangeable content recommenders on HPC clusters.",
     "authors": [],
-    "min_ysocial_version": null
+    "min_ysocial_version": "4.1.0"
   },
   {
     "key": "federation",
@@ -398,7 +433,7 @@
     "source": "builtin",
     "description": "Lets simulated agents react to human participants even when the simulation is not running: they answer mentions, react to posts of the people they follow and join ongoing threads. Optional extras include per-viewer content hiding, a virtual round clock for ad hoc agents, and check-ins with followed users who go quiet.",
     "authors": [],
-    "min_ysocial_version": null
+    "min_ysocial_version": "4.1.0"
   },
   {
     "key": "frontend_adds_on",
@@ -420,7 +455,7 @@
     "source": "builtin",
     "description": "Optional add-ons for the participant interface, such as annotation tools and educational overlays, enabled per experiment.",
     "authors": [],
-    "min_ysocial_version": null
+    "min_ysocial_version": "4.1.0"
   },
   {
     "key": "scenario_design",
@@ -442,7 +477,7 @@
     "source": "builtin",
     "description": "Design multi-round interaction scenarios — threads, posts and their timing — before running an experiment.",
     "authors": [],
-    "min_ysocial_version": null
+    "min_ysocial_version": "4.1.0"
   },
   {
     "key": "training_modules",
@@ -464,6 +499,6 @@
     "source": "builtin",
     "description": "Build training courses from ordered steps — YSocial scenarios, questionnaires or external pages — assign them to students and export their activity.",
     "authors": [],
-    "min_ysocial_version": null
+    "min_ysocial_version": "4.1.0"
   }
 ]

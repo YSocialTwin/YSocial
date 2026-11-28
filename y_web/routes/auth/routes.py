@@ -53,11 +53,14 @@ def login_post():
     if request.method == "GET":
         return render_template("login/login.html")
 
+    from y_web.src import signup as signup_logic
+
     email = request.form.get("email")
     password = request.form.get("password")
     remember = True if request.form.get("remember") else False
 
-    user = db.session.scalars(select(Admin_users).filter_by(email=email)).first()
+    # an e-mail, or the username of an anonymous (training module) account
+    user = signup_logic.find_login_user(email)
 
     # check if the user actually exists
     # take the user-supplied password, hash it, and compare it to the hashed password in the database
@@ -176,6 +179,15 @@ def login_post():
         return redirect(url_for("auth.login"))
 
 
+def _direct_target():
+    """``(kind, ref)`` from a direct link (``?module=<uid>`` / ``?experiment=<id>``), if any."""
+    for arg, kind in (("module", "training"), ("experiment", "experiment")):
+        value = (request.values.get(arg) or "").strip()
+        if value:
+            return kind, value[:64]
+    return None
+
+
 def _signup_closed():
     flash(_("Registration is not available at the moment."))
     return redirect(url_for("auth.login"))
@@ -191,8 +203,21 @@ def signup():
     import secrets
 
     token = session["signup_token"] = secrets.token_urlsafe(24)
+    all_offers = signup_logic.offers()
+    only = None
+    direct = _direct_target()
+    if direct:
+        only = signup_logic.find_offer(*direct)
+        if only is None:
+            flash(_("This activity is not open for registration at the moment."))
+            return redirect(url_for("auth.login"))
+        all_offers = [only]
     return render_template(
-        "login/register.html", offers=signup_logic.offers(), signup_token=token, form={}
+        "login/register.html",
+        offers=all_offers,
+        signup_token=token,
+        form={},
+        only=only,
     )
 
 
@@ -211,10 +236,19 @@ def signup_post():
         flash(_("Invalid or expired session. Please try again."))
         return redirect(url_for("auth.signup"))
 
+    only = None
+    direct = _direct_target()
+    if direct:
+        only = signup_logic.find_offer(*direct)
+        if only is None:
+            flash(_("This activity is not open for registration at the moment."))
+            return redirect(url_for("auth.login"))
     form = {
         "username": request.form.get("name", ""),
         "email": request.form.get("email", ""),
-        "picks": request.form.getlist("pick"),
+        "picks": (
+            [f"{only['kind']}:{only['ref']}"] if only else request.form.getlist("pick")
+        ),
     }
     try:
         result = signup_logic.create_account(
@@ -222,13 +256,15 @@ def signup_post():
             form["email"],
             request.form.get("password", ""),
             form["picks"],
+            anonymous=bool(only and only.get("anonymous")),
         )
     except signup_logic.SignupError as exc:
         return render_template(
             "login/register.html",
-            offers=signup_logic.offers(),
+            offers=[only] if only else signup_logic.offers(),
             signup_token=expected,
             form=form,
+            only=only,
             error=str(exc),
         )
 
@@ -299,22 +335,20 @@ def select_experiment():
         flash(_("Experiment not found or not active."))
         return redirect(url_for("auth.login"))
 
-    from y_web.src.im import is_im_experiment
+    from y_web.platforms import registry
 
-    if is_im_experiment(exp):
-        # IM keeps no per-user row in its database: the participant lands on the public observer view
+    provider = registry.resolve(exp)
+    landing = (
+        provider.observer_url(exp.idexp)
+        if provider.owns_database or provider.has_participant_standin
+        else None
+    )
+    if landing:
+        # a platform with its own database recognises the participant by the platform account (User_Experiment), so
+        # the session stays the account's: no row in the experiment's user_mgmt, and the person lands on its own view
         login_user(user, remember=remember)
         session["platform_account_id"] = user.id
-        return redirect(f"/{exp.idexp}/im")
-
-    from y_web.src.dating import is_dating_experiment
-
-    if is_dating_experiment(exp):
-        # Dating owns its database and recognises the participant by the platform account (User_Experiment), so the
-        # session stays the account's: no row in the experiment's user_mgmt, and the person lands on the play view
-        login_user(user, remember=remember)
-        session["platform_account_id"] = user.id
-        return redirect(f"/{exp.idexp}/dating")
+        return redirect(landing)
 
     try:
         user_agent, _created = ensure_experiment_user(

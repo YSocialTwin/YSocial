@@ -43,9 +43,18 @@ from ._crud import (
     _get_experiment_folder_name,
     _get_experiment_mode,
     _normalize_hourly_activity,
+    _provider_of,
     _read_json_if_exists,
+    _simulator_of,
 )
-from ._helpers import _forum_effective_link_share
+
+
+def _redirect_to_details_page(experiment, current_endpoint, uid):
+    """Redirect to the details page of the clients of this experiment when ``current_endpoint`` is not it."""
+    target = _provider_of(experiment).client_details_page(_simulator_of(experiment))
+    if target == current_endpoint:
+        return None
+    return redirect(url_for(target, uid=uid))
 
 
 @clientsr.route("/admin/client_details/<int:uid>")
@@ -58,17 +67,12 @@ def client_details(uid):
     client = db.session.scalars(select(Client).filter_by(id=uid)).first()
     experiment = db.session.scalars(select(Exps).filter_by(idexp=client.id_exp)).first()
 
-    if experiment and experiment.platform_type == "dating":
-        return redirect(url_for("clientsr.client_details_dating", uid=uid))
-    # Redirect HPC clients to dedicated HPC client details page
-    if (
-        experiment
-        and hasattr(experiment, "simulator_type")
-        and experiment.simulator_type == "HPC"
-    ):
-        return redirect(url_for("clientsr.client_details_hpc", uid=uid))
-    if experiment and experiment.platform_type == "forum":
-        return redirect(url_for("clientsr.client_details_forum", uid=uid))
+    if experiment:
+        misplaced = _redirect_to_details_page(
+            experiment, "clientsr.client_details", uid
+        )
+        if misplaced is not None:
+            return misplaced
 
     population = db.session.scalars(
         select(Population).filter_by(id=client.population_id)
@@ -131,101 +135,6 @@ def client_details(uid):
     )
 
 
-@clientsr.route("/admin/client_details_forum/<int:uid>")
-@login_required
-def client_details_forum(uid):
-    """Handle forum client details operation."""
-    check_privileges(current_user.username)
-
-    client = db.session.scalars(select(Client).filter_by(id=uid)).first()
-    if not client:
-        flash(_("Client not found."), "error")
-        return redirect(url_for("experiments.settings"))
-
-    experiment = db.session.scalars(select(Exps).filter_by(idexp=client.id_exp)).first()
-    if not experiment:
-        flash(_("Experiment not found."), "error")
-        return redirect(url_for("experiments.settings"))
-
-    if experiment.simulator_type == "HPC":
-        return redirect(url_for("clientsr.client_details_hpc", uid=uid))
-    if experiment.platform_type != "forum":
-        return redirect(url_for("clientsr.client_details", uid=uid))
-
-    population = db.session.scalars(
-        select(Population).filter_by(id=client.population_id)
-    ).first()
-    pages = _get_client_population_pages(client)
-
-    from y_web.src.system.path_utils import get_writable_path
-
-    base_dir = get_writable_path()
-    exp_folder = _get_experiment_folder_name(experiment)
-    exp_dir = os.path.join(
-        base_dir,
-        "y_web",
-        "experiments",
-        exp_folder,
-    )
-    config_path = _client_config_path_for_platform(
-        exp_dir, experiment, client.name, population.name
-    )
-    population_path = os.path.join(
-        exp_dir,
-        f"{population.name}.json",
-    )
-
-    config = _read_json_if_exists(config_path)
-    agents = _read_json_if_exists(population_path)
-    llms = _extract_llm_names_from_population_payload(agents)
-
-    activity = ((config or {}).get("simulation") or {}).get("hourly_activity") or {
-        str(hour): 0 for hour in range(24)
-    }
-    idx, data = _build_hourly_activity_chart_series(activity)
-
-    models = get_llm_models()
-    llm_backend = llm_backend_status()
-
-    frecsys_all = db.session.scalars(select(Follow_Recsys)).all()
-    crecsys_all = db.session.scalars(select(Content_Recsys)).all()
-    frecsys = [r for r in frecsys_all if r.enabled and "Standard" in r.enabled]
-    # forum clients also get the recommenders reserved to forums (Hot, Top, Most commented)
-    crecsys = [
-        r
-        for r in crecsys_all
-        if r.enabled and ("Standard" in r.enabled or "Forum" in r.enabled)
-    ]
-
-    forum_action_weights = {
-        "post": client.post,
-        "comment": client.comment,
-        "read": client.read,
-        "search": client.search,
-        "share_link": _forum_effective_link_share(client.news, client.share_link),
-        "share_image": ((config or {}).get("simulation") or {})
-        .get("actions_likelihood", {})
-        .get("share_image", 0.0),
-    }
-
-    return render_template(
-        "admin/client_details_forum.html",
-        data=data,
-        idx=idx,
-        activity=activity,
-        client=client,
-        experiment=experiment,
-        population=population,
-        pages=pages,
-        models=models,
-        llm_backend=llm_backend,
-        frecsys=frecsys,
-        crecsys=crecsys,
-        llms=llms,
-        forum_action_weights=forum_action_weights,
-    )
-
-
 @clientsr.route("/admin/client_details_hpc/<int:uid>")
 @login_required
 def client_details_hpc(uid):
@@ -243,8 +152,9 @@ def client_details_hpc(uid):
         flash(_("Experiment not found."), "error")
         return redirect(url_for("experiments.settings"))
 
-    if experiment.platform_type == "dating":
-        return redirect(url_for("clientsr.client_details_dating", uid=uid))
+    own_page = _provider_of(experiment).client_details_page("HPC")
+    if own_page != "clientsr.client_details_hpc":
+        return redirect(url_for(own_page, uid=uid))
 
     population = db.session.scalars(
         select(Population).filter_by(id=client.population_id)

@@ -18,8 +18,9 @@ from flask_login import current_user, login_required
 from sqlalchemy import func, select
 
 from y_web import db
-from y_web.i18n import N_
 from y_web.i18n import gettext as _
+from y_web.platforms import registry
+from y_web.src.agents import appearance_form as af
 from y_web.src.agents.custom_features import (
     delete_agent_custom_features,
     encode_opinion_feature,
@@ -27,13 +28,11 @@ from y_web.src.agents.custom_features import (
     replace_agent_custom_features,
     summarize_agent_custom_features,
 )
-from y_web.src.agents.platform import normalize_population_username_type
 from y_web.src.content.cover_images import available_cover_image_urls
 from y_web.src.external_runtime.registry import (
     EXTERNAL_DIR,
     runtime_installed_and_visible,
 )
-from y_web.src.llm.ollama_manager import get_ollama_models
 from y_web.src.llm.vllm_manager import get_llm_models
 from y_web.src.models import (
     ActivityProfile,
@@ -41,11 +40,7 @@ from y_web.src.models import (
     Agent_Ext,
     Agent_Population,
     Agent_Profile,
-    Content_Recsys,
     Education,
-    Follow_Recsys,
-    ForumImageFeedResource,
-    ForumRssFeedResource,
     Languages,
     Leanings,
     Nationalities,
@@ -54,15 +49,12 @@ from y_web.src.models import (
     Page_Population,
     Population,
     Profession,
+    RssFeedResource,
     Topic_List,
     Toxicity_Levels,
 )
 from y_web.src.system.avatars_store import get_avatars_dir
-from y_web.src.system.miscellanea import (
-    check_privileges,
-    llm_backend_status,
-    ollama_status,
-)
+from y_web.src.system.miscellanea import check_privileges, llm_backend_status
 
 agents = Blueprint("agents", __name__)
 
@@ -90,39 +82,39 @@ def _runtime_installed(repo_key: str) -> bool:
 def _page_resources_available() -> bool:
     return any(
         _runtime_installed(repo_key)
-        for repo_key in (
-            "microblogging_client",
-            "microblogging_server",
-            "hpc_simulator",
-        )
+        for provider in registry.all_providers()
+        if provider.page_resources
+        for repo_key in provider.runtime_keys
     )
 
 
-# platform key -> (short tag label, repositories that must all be installed for the platform to count as installed;
-# a tuple of alternatives means any one of those sets is enough)
-_PLATFORMS = {
-    "microblogging": (
-        N_("Microblogging"),
-        (("microblogging_server", "microblogging_client"), ("hpc_simulator",)),
-    ),
-    "forum": (N_("Forum"), (("forum_server", "forum_client"),)),
-    "photo_sharing": (N_("Photo sharing"), (("photo_sharing",),)),
-    "instant_messaging": (N_("Instant Messaging"), (("instant_messaging",),)),
-}
+def _platforms() -> dict:
+    """platform key -> (short tag label, sets of repositories any one of which makes the platform count as installed);
+    the platforms that declare ``tag_runtime_sets``, in menu order."""
+    out = {}
+    for provider in registry.providers():
+        sets = tuple(
+            runtime_set
+            for variant in registry.variants(provider.key)
+            for runtime_set in variant.tag_runtime_sets
+        )
+        if sets:
+            out[provider.key] = (provider.label, sets)
+    return out
 
 
-# Ad hoc (plugin) agents write straight into the experiment database in the YServer layout: ``post``, ``user_mgmt``,
-# ``rounds``, ``reactions``, ``follow``, ``mentions``, hashtags/topics, plus ``stress_reward``, ``agent_opinion``,
-# ``reported`` and ``sys_messages`` (created on demand). Only the microblogging and forum servers have that layout;
-# photo sharing stores ``photos`` instead of ``post`` and instant messaging owns a different schema.
-_PLUGIN_AGENT_PLATFORMS = ("microblogging", "forum")
+def _plugin_agent_platforms() -> list:
+    """Ad hoc (plugin) agents write straight into the experiment database in the Standard server layout (``post``,
+    ``user_mgmt``, ``rounds``, ...): only the platforms that have it (``plugin_agents``).
+    """
+    return [p.key for p in registry.providers() if p.plugin_agents]
 
 
 def _installed_platforms() -> list[str]:
     """The platforms whose runtime is installed (and visible to this admin), in a fixed order."""
     return [
         key
-        for key, (_label, alternatives) in _PLATFORMS.items()
+        for key, (_label, alternatives) in _platforms().items()
         if any(
             all(_runtime_installed(repo) for repo in repos) for repos in alternatives
         )
@@ -138,14 +130,16 @@ def _tag_agent_resource_cards(cards: list[dict], installed: list[str]) -> list[d
     out = []
     for card in cards:
         supported = [
-            p for p in installed if p in set(card.get("deployment_tags") or _PLATFORMS)
+            p
+            for p in installed
+            if p in set(card.get("deployment_tags") or _platforms())
         ]
         if not supported:
             continue
         if len(installed) > 1 and supported == installed:
             tags = [{"key": "all", "label": _("All")}]
         else:
-            tags = [{"key": p, "label": _(_PLATFORMS[p][0])} for p in supported]
+            tags = [{"key": p, "label": _(_platforms()[p][0])} for p in supported]
         out.append({**card, "platform_tags": tags, "platforms": supported})
     return out
 
@@ -222,11 +216,11 @@ def _plugin_agent_specs() -> list[dict]:
                     "repo_name": repo_name,
                     "manifest_path": str(manifest_path),
                     # where the agent type can be deployed: the manifest's "platforms", else the platforms whose
-                    # database has the tables plugin agents write to (``post``, ``user_mgmt``: microblogging, forum)
+                    # database has the tables plugin agents write to (``post``, ``user_mgmt``)
                     "platforms": [
-                        p for p in (entry.get("platforms") or []) if p in _PLATFORMS
+                        p for p in (entry.get("platforms") or []) if p in _platforms()
                     ]
-                    or list(_PLUGIN_AGENT_PLATFORMS),
+                    or _plugin_agent_platforms(),
                 }
             )
     return specs
@@ -331,16 +325,9 @@ def _discover_plugin_agent_types() -> list[dict]:
     return plugin_cards
 
 
-_STORY_VISIBILITY = ("public", "followers", "private")
-_CREATOR_TIERS = ("standard", "pro", "influencer")
-
-
-def _photo_sharing_available() -> bool:
-    """Whether the Photo Sharing simulator is installed (and visible to this admin)."""
+def _form_sections_available(provider) -> bool:
     try:
-        from y_web.src.external_runtime import runtime_installed_and_visible
-
-        return bool(runtime_installed_and_visible("photo_sharing", current_user))
+        return bool(provider.form_sections_available(current_user))
     except Exception:
         return False
 
@@ -349,28 +336,31 @@ def _agent_optional_context() -> dict:
     """Availability and defaults of the optional sections of the agent form (as in the population form)."""
     from y_web.src.agents import profile_pictures as pp
 
-    return {
+    context = {
         "appearance_defaults": pp.defaults(),
         "images_available": pp.available(),
-        "photo_available": _photo_sharing_available(),
-        "story_visibility_options": _STORY_VISIBILITY,
-        "creator_tier_options": _CREATOR_TIERS,
     }
+    available = {}
+    for provider in registry.providers():
+        available[provider.key] = _form_sections_available(provider)
+        if available[provider.key]:
+            context.update(provider.agent_form_context())
+    context["platform_form_available"] = available
+    context["any_platform_form"] = any(available.values())
+    return context
 
 
 def _appearance_features_from_form() -> list[dict]:
     """``appearance.*`` custom features of the optional Appearance section (none when it is off or empty)."""
-    from y_web.src.dating import population as dp
-
     form = request.form
     if not form.get("include_appearance"):
         return []
     entries = []
-    for key in dp.APPEARANCE_LABELS:
+    for key in af.APPEARANCE_LABELS:
         value = (form.get("appearance_" + key) or "").strip()
         if not value:
             continue
-        if value not in dp.APPEARANCE_OPTIONS.get(key, ()):
+        if value not in af.APPEARANCE_OPTIONS.get(key, ()):
             raise ValueError(
                 _("Appearance: %(field)s has an unknown value.", field=key)
             )
@@ -408,55 +398,12 @@ def _appearance_features_from_form() -> list[dict]:
     return entries
 
 
-def _photo_sharing_ext_from_form() -> dict:
-    """The Photo Sharing extensions of the optional section (none when it is off); ``ValueError`` when invalid."""
-    form = request.form
-    if not form.get("include_photo_sharing"):
-        return {}
-    if not _photo_sharing_available():
-        raise ValueError(_("The Photo Sharing simulator is not installed."))
+def _platform_ext_from_form() -> dict:
+    """The ``Agent_Ext`` values of the optional platform sections of the form; ``ValueError`` when one is invalid."""
     ext: dict = {}
-    bio = (form.get("photo_bio") or "").strip()
-    if bio:
-        ext["bio"] = bio
-    for name in ("is_private", "is_verified"):
-        value = (form.get("photo_" + name) or "").strip()
-        if value in ("yes", "no"):
-            ext[name] = json.dumps(value == "yes")
-    budget = (form.get("photo_attention_budget") or "").strip()
-    if budget:
-        try:
-            number = int(budget)
-        except ValueError:
-            number = 0
-        if number <= 0:
-            raise ValueError(_("Photo attention budget must be a positive integer."))
-        ext["attention_budget"] = str(number)
-    filters = [
-        t.strip()
-        for t in (form.get("photo_favorite_filters") or "").split(",")
-        if t.strip()
-    ]
-    if filters:
-        ext["favorite_filters"] = json.dumps(list(dict.fromkeys(filters)))
-    for name, allowed in (
-        ("story_visibility", _STORY_VISIBILITY),
-        ("creator_tier", _CREATOR_TIERS),
-    ):
-        value = (form.get("photo_" + name) or "").strip()
-        if value:
-            if value not in allowed:
-                raise ValueError(
-                    _("Photo Sharing: %(field)s has an unknown value.", field=name)
-                )
-            ext[name] = value
+    for provider in registry.providers():
+        ext.update(provider.agent_form_ext(request.form, current_user))
     return ext
-
-
-def _dating_runtime_available() -> bool:
-    from y_web.src.dating import population as dp
-
-    return dp.runtime_available(current_user)
 
 
 def _agent_builder_context(**overrides):
@@ -528,7 +475,6 @@ def _agent_builder_context(**overrides):
         "hello_populations": [],
         "available_profile_pics": available_profile_pics,
         "available_cover_images": available_cover_images,
-        "dating_available": _dating_runtime_available(),
         **_agent_optional_context(),
     }
     context.update(overrides)
@@ -676,7 +622,7 @@ def _resolve_custom_population_assignment(spec: dict):
         pop = Population(
             name=new_population_name,
             descr=new_population_descr,
-            username_type="microblogging",
+            username_type=registry.default_key(),
             pop_type=spec["slug"],
             size=0,
         )
@@ -870,63 +816,6 @@ def _parse_structured_agent_features_from_form() -> list[dict]:
     return entries
 
 
-def _with_dating_features(feature_entries: list[dict]) -> list[dict]:
-    """Add the ``dating.*`` custom features described by the dating fields of the form (none when YDating is absent).
-
-    The fields are ignored by every other platform; they let an ad hoc agent take part in a dating simulation.
-    Raises ``ValueError`` (shown to the admin) when the filled fields do not satisfy the YDating agent schema.
-    """
-    from y_web.src.dating import agent_form
-    from y_web.src.dating import population as dp
-
-    form = request.form
-    if not dp.runtime_available(current_user) or not agent_form.has_dating_fields(form):
-        return feature_entries
-    if form.get(
-        "include_appearance"
-    ):  # the Appearance section feeds the Dating appearance too
-        from werkzeug.datastructures import MultiDict
-
-        form = MultiDict(form)
-        for key in list(dp.APPEARANCE_LABELS) + ["height_cm", "glasses"]:
-            if form.get("appearance_" + key) and not form.get(
-                "dating_appearance_" + key
-            ):
-                form["dating_appearance_" + key] = form.get("appearance_" + key)
-    try:
-        age = int(str(form.get("age") or "").strip())
-    except ValueError:
-        raise ValueError(_("A dating agent needs a numeric age.")) from None
-    personality = {
-        trait: form.get(trait)
-        for trait in ("oe", "co", "ex", "ag", "ne")
-        if form.get(trait)
-    }
-    base = {
-        "username": (form.get("name") or "").strip(),
-        "age": age,
-        "gender": form.get("gender"),
-        "language": form.get("language"),
-        "nationality": form.get("nationality"),
-        "education_level": form.get("education_level"),
-        "profession": form.get("profession"),
-        "leaning": form.get("leaning"),
-        "personality": personality or None,
-    }
-    entries, problems = agent_form.entries_from_form(form, base)
-    if problems:
-        raise ValueError(
-            _("The dating fields are not valid: %(why)s", why=" | ".join(problems[:5]))
-        )
-    taken = {entry["key"] for entry in entries}
-    kept = [
-        entry
-        for entry in feature_entries
-        if not (entry.get("feature_type") == "custom" and entry.get("key") in taken)
-    ]
-    return kept + entries
-
-
 def _ensure_interest_topics_exist(feature_entries: list[dict]) -> None:
     seen: set[str] = set()
     for entry in feature_entries:
@@ -1042,11 +931,8 @@ def agents_dashboard():
 
     synthetic_agent_count = db.session.scalar(select(func.count()).select_from(Agent))
     page_count = db.session.scalar(select(func.count()).select_from(Page))
-    forum_rss_feed_count = db.session.scalar(
-        select(func.count()).select_from(ForumRssFeedResource)
-    )
-    forum_image_feed_count = db.session.scalar(
-        select(func.count()).select_from(ForumImageFeedResource)
+    rss_feed_count = db.session.scalar(
+        select(func.count()).select_from(RssFeedResource)
     )
     population_count = db.session.scalar(select(func.count()).select_from(Population))
     activity_profile_count = db.session.scalar(
@@ -1088,17 +974,12 @@ def agents_dashboard():
                 "Manage existing agents, remove orphaned entries, and create fully custom profiles."
             ),
             "meta": {},
-            "deployment_tags": [
-                "microblogging",
-                "forum",
-                "photo_sharing",
-                "instant_messaging",
-            ],
+            "deployment_tags": list(_platforms()),
             "is_plugin": False,
         }
     ]
 
-    if True:  # shown when microblogging or IM is installed (the platform tags filter)
+    if True:  # shown whatever the installed platforms (the platform tags filter)
         agent_resource_cards.append(
             {
                 "title": _("News Pages"),
@@ -1125,12 +1006,7 @@ def agents_dashboard():
                     "Configure page identity, leaning, feed sources, and upload page collections in bulk."
                 ),
                 "meta": {},
-                "deployment_tags": [
-                    "microblogging",
-                    "forum",
-                    "photo_sharing",
-                    "instant_messaging",
-                ],
+                "deployment_tags": list(_platforms()),
                 "is_plugin": False,
             }
         )
@@ -1148,47 +1024,35 @@ def agents_dashboard():
                 "highlights": [
                     _(
                         "%(count)s reusable RSS feeds available",
-                        count=forum_rss_feed_count,
+                        count=rss_feed_count,
                     ),
                     _("Validation happens once in the dashboard workspace"),
                     _("Experiments assign feeds from the shared registry"),
                 ],
                 "cta_label": _("Manage RSS Resources"),
-                "cta_href": "/admin/forum_rss_resources",
+                "cta_href": "/admin/rss_resources",
                 "secondary_label": _(
                     "Create feed entries centrally, then reuse them across simulations without revalidating the same source each time."
                 ),
                 "meta": {},
-                "deployment_tags": ["forum", "instant_messaging"],
-                "is_plugin": False,
-            },
-            {
-                "title": _("Forum Image Feeds"),
-                "subtitle": _("Built-in resource"),
-                "icon": "mdi-image-multiple-outline",
-                "tone": "is-info",
-                "description": _(
-                    "Register reusable subreddit-based image feeds for forum experiments, including interest tags used during image ingestion."
-                ),
-                "highlights": [
-                    _(
-                        "%(count)s reusable image feeds available",
-                        count=forum_image_feed_count,
-                    ),
-                    _("Subreddit validation is done before assignment"),
-                    _("The same subreddit definition can be reused safely"),
+                "deployment_tags": [
+                    p.key
+                    for p in registry.providers()
+                    if p.feeds_read_at_client_start or p.news_page_feeds
                 ],
-                "cta_label": _("Manage Image Resources"),
-                "cta_href": "/admin/forum_image_resources",
-                "secondary_label": _(
-                    "Maintain the canonical image-feed catalog here and assign only the feeds needed by each forum simulation."
-                ),
-                "meta": {},
-                "deployment_tags": ["forum"],
                 "is_plugin": False,
             },
         ]
     )
+
+    seen = {card["title"] for card in agent_resource_cards}
+    for provider in registry.providers():
+        for card in provider.agent_resource_cards():
+            if (
+                card["title"] not in seen
+            ):  # a platform with several repositories shows its card once
+                seen.add(card["title"])
+                agent_resource_cards.append(card)
 
     agent_resource_cards.extend(plugin_agent_cards)
     installed_platforms = _installed_platforms()
@@ -1198,7 +1062,7 @@ def agents_dashboard():
     platform_filters = [
         {
             "key": key,
-            "label": _(_PLATFORMS[key][0]),
+            "label": _(_platforms()[key][0]),
             "count": sum(1 for c in agent_resource_cards if key in c["platforms"]),
         }
         for key in installed_platforms
@@ -1211,8 +1075,15 @@ def agents_dashboard():
         agent_resources_summary={
             "total_agents": synthetic_agent_count,
             "total_pages": page_count,
-            "forum_rss_feeds": forum_rss_feed_count,
-            "forum_image_feeds": forum_image_feed_count,
+            "rss_feeds": rss_feed_count,
+            "image_feeds": next(
+                (
+                    c["image_feed_count"]
+                    for c in agent_resource_cards
+                    if "image_feed_count" in c
+                ),
+                0,
+            ),
             "total_populations": population_count,
             "activity_profiles": activity_profile_count,
             "plugin_agent_types": len(plugin_agent_cards),
@@ -1313,8 +1184,11 @@ def create_agent():
         structured_features = _parse_structured_agent_features_from_form()
         _ensure_interest_topics_exist(structured_features)
         structured_features = structured_features + _appearance_features_from_form()
-        structured_features = _with_dating_features(structured_features)
-        photo_ext = _photo_sharing_ext_from_form()
+        for provider in registry.providers():
+            structured_features = provider.agent_form_features(
+                request.form, current_user, structured_features
+            )
+        platform_ext = _platform_ext_from_form()
         picture_cfg = None
         if request.form.get("include_appearance") and request.form.get(
             "generate_profile_pictures"
@@ -1377,7 +1251,7 @@ def create_agent():
     db.session.flush()
     db.session.commit()
     replace_agent_custom_features(agent.id, structured_features)
-    for feature_name, feature_value in photo_ext.items():
+    for feature_name, feature_value in platform_ext.items():
         _upsert_agent_ext(agent.id, feature_name, feature_value)
     db.session.commit()
 
@@ -1550,10 +1424,10 @@ def agent_details(uid):
         for ext in db.session.scalars(select(Agent_Ext).filter_by(agent_id=uid)).all()
     }
     structured_features = summarize_agent_custom_features(uid)
-    from y_web.src.agents.custom_field_stats import PHOTO_FIELDS, agent_groups
+    from y_web.src.agents.custom_field_stats import agent_groups, extension_fields
 
     custom_groups = agent_groups(structured_features["custom_features"], ext_features)
-    other_ext = {k: v for k, v in ext_features.items() if k not in PHOTO_FIELDS}
+    other_ext = {k: v for k, v in ext_features.items() if k not in extension_fields()}
     back_href = (
         f"/admin/custom_agent/{custom_spec['slug']}" if custom_spec else "/admin/agents"
     )

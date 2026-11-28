@@ -1,0 +1,610 @@
+{
+  "templates": {
+    "admin/_agent_photo_sharing.html": {
+      "repo": "YPhotoSharing",
+      "to": "@photo_sharing/admin/_agent_photo_sharing.html"
+    },
+    "admin/_dating_agent_fields.html": {
+      "repo": "YDating",
+      "to": "@dating/admin/_dating_agent_fields.html"
+    },
+    "admin/_dating_fields.html": {
+      "repo": "YDating",
+      "to": "@dating/admin/_dating_fields.html"
+    },
+    "admin/_dating_population_form.html": {
+      "repo": "YDating",
+      "to": "@dating/admin/_dating_population_form.html"
+    },
+    "admin/_forum_communities.html": {
+      "repo": "YForum",
+      "to": "@forum/admin/_forum_communities.html"
+    },
+    "admin/_im_analytics_note.html": {
+      "repo": "YInstantMessaging",
+      "to": "@instant_messaging/slots/analytics_notes.html"
+    },
+    "admin/client_details_dating.html": {
+      "repo": "YDating",
+      "to": "@dating/admin/client_details_dating.html"
+    },
+    "admin/client_details_forum.html": {
+      "repo": "YServerReddit",
+      "to": "@ysocial_server_reddit/admin/client_details_forum.html"
+    },
+    "admin/clients_dating.html": {
+      "repo": "YDating",
+      "to": "@dating/admin/clients_dating.html"
+    },
+    "admin/clients_forum.html": {
+      "repo": "YServerReddit",
+      "to": "@ysocial_server_reddit/admin/clients_forum.html"
+    },
+    "admin/clients_forum_hpc.html": {
+      "repo": "YForum",
+      "to": "@forum/admin/clients_forum_hpc.html"
+    },
+    "admin/clients_im.html": {
+      "repo": "YInstantMessaging",
+      "to": "@instant_messaging/admin/clients_im.html"
+    },
+    "admin/clients_photo.html": {
+      "repo": "YPhotoSharing",
+      "to": "@photo_sharing/admin/clients_photo.html"
+    },
+    "admin/dating_analytics.html": {
+      "repo": "YDating",
+      "to": "@dating/admin/dating_analytics.html"
+    },
+    "admin/dating_analytics_compare.html": {
+      "repo": "YDating",
+      "to": "@dating/admin/dating_analytics_compare.html"
+    },
+    "admin/dating_participants.html": {
+      "repo": "YDating",
+      "to": "@dating/admin/dating_participants.html"
+    },
+    "admin/dating_settings.html": {
+      "repo": "YDating",
+      "to": "@dating/admin/dating_settings.html"
+    },
+    "admin/experiment_details_dating.html": {
+      "repo": "YDating",
+      "to": "@dating/admin/experiment_details_dating.html"
+    },
+    "admin/experiment_details_forum.html": {
+      "repo": "YForum",
+      "to": "@forum/admin/experiment_details_forum.html"
+    },
+    "admin/experiment_details_im.html": {
+      "repo": "YInstantMessaging",
+      "to": "@instant_messaging/admin/experiment_details_im.html"
+    },
+    "admin/experiment_details_photo.html": {
+      "repo": "YPhotoSharing",
+      "to": "@photo_sharing/admin/experiment_details_photo.html"
+    },
+    "admin/opinion_configuration_forum.html": {
+      "repo": "YServerReddit",
+      "to": "@ysocial_server_reddit/admin/opinion_configuration_forum.html"
+    },
+    "admin/opinion_configuration_im.html": {
+      "repo": "YInstantMessaging",
+      "to": "@instant_messaging/admin/opinion_configuration_im.html"
+    },
+    "admin/prompts_dating.html": {
+      "repo": "YDating",
+      "to": "@dating/admin/prompts_dating.html"
+    },
+    "admin/prompts_forum.html": {
+      "repo": "YServerReddit",
+      "to": "@ysocial_server_reddit/admin/prompts_forum.html"
+    },
+    "admin/prompts_im.html": {
+      "repo": "YInstantMessaging",
+      "to": "@instant_messaging/admin/prompts_im.html"
+    },
+    "dating/_avatar.html": {
+      "repo": "YDating",
+      "to": "@dating/participant/_avatar.html"
+    },
+    "dating/_bar.html": {
+      "repo": "YDating",
+      "to": "@dating/participant/_bar.html"
+    },
+    "dating/_card.html": {
+      "repo": "YDating",
+      "to": "@dating/participant/_card.html"
+    },
+    "dating/_outcome.html": {
+      "repo": "YDating",
+      "to": "@dating/participant/_outcome.html"
+    },
+    "dating/_search_results.html": {
+      "repo": "YDating",
+      "to": "@dating/participant/_search_results.html"
+    },
+    "dating/base.html": {
+      "repo": "YDating",
+      "to": "@dating/participant/base.html"
+    },
+    "dating/chat.html": {
+      "repo": "YDating",
+      "to": "@dating/participant/chat.html"
+    },
+    "dating/home.html": {
+      "repo": "YDating",
+      "to": "@dating/participant/home.html"
+    },
+    "dating/join.html": {
+      "repo": "YDating",
+      "to": "@dating/participant/join.html"
+    },
+    "dating/matches.html": {
+      "repo": "YDating",
+      "to": "@dating/participant/matches.html"
+    },
+    "dating/me.html": {
+      "repo": "YDating",
+      "to": "@dating/participant/me.html"
+    },
+    "dating/notice.html": {
+      "repo": "YDating",
+      "to": "@dating/participant/notice.html"
+    },
+    "dating/notifications.html": {
+      "repo": "YDating",
+      "to": "@dating/participant/notifications.html"
+    },
+    "dating/play.html": {
+      "repo": "YDating",
+      "to": "@dating/participant/play.html"
+    },
+    "dating/profile.html": {
+      "repo": "YDating",
+      "to": "@dating/participant/profile.html"
+    },
+    "dating/search.html": {
+      "repo": "YDating",
+      "to": "@dating/participant/search.html"
+    },
+    "dating/unavailable.html": {
+      "repo": "YDating",
+      "to": "@dating/participant/unavailable.html"
+    },
+    "forum/communities.html": {
+      "repo": "YForum",
+      "to": "@forum/forum/communities.html"
+    },
+    "forum/components/chat_panel.html": {
+      "repo": "YForum",
+      "to": "@forum/forum/components/chat_panel.html"
+    },
+    "forum/components/comment.html": {
+      "repo": "YForum",
+      "to": "@forum/forum/components/comment.html"
+    },
+    "forum/components/community_card.html": {
+      "repo": "YForum",
+      "to": "@forum/forum/components/community_card.html"
+    },
+    "forum/components/crosspost_modal.html": {
+      "repo": "YForum",
+      "to": "@forum/forum/components/crosspost_modal.html"
+    },
+    "forum/components/crosspost_origin.html": {
+      "repo": "YForum",
+      "to": "@forum/forum/components/crosspost_origin.html"
+    },
+    "forum/components/list.html": {
+      "repo": "YForum",
+      "to": "@forum/forum/components/list.html"
+    },
+    "forum/components/posts.html": {
+      "repo": "YForum",
+      "to": "@forum/forum/components/posts.html"
+    },
+    "forum/components/recent_posts.html": {
+      "repo": "YForum",
+      "to": "@forum/forum/components/recent_posts.html"
+    },
+    "forum/components/sidebar.html": {
+      "repo": "YForum",
+      "to": "@forum/forum/components/sidebar.html"
+    },
+    "forum/components/thread-post.html": {
+      "repo": "YForum",
+      "to": "@forum/forum/components/thread-post.html"
+    },
+    "forum/edit_profile.html": {
+      "repo": "YForum",
+      "to": "@forum/forum/edit_profile.html"
+    },
+    "forum/feed.html": {
+      "repo": "YForum",
+      "to": "@forum/forum/feed.html"
+    },
+    "forum/header.html": {
+      "repo": "YForum",
+      "to": "@forum/forum/header.html"
+    },
+    "forum/interview.html": {
+      "repo": "YForum",
+      "to": "@forum/forum/interview.html"
+    },
+    "forum/notifications.html": {
+      "repo": "YForum",
+      "to": "@forum/forum/notifications.html"
+    },
+    "forum/profile.html": {
+      "repo": "YForum",
+      "to": "@forum/forum/profile.html"
+    },
+    "forum/thread.html": {
+      "repo": "YForum",
+      "to": "@forum/forum/thread.html"
+    },
+    "im/_avatar.html": {
+      "repo": "YInstantMessaging",
+      "to": "@instant_messaging/im/_avatar.html"
+    },
+    "im/_menu.html": {
+      "repo": "YInstantMessaging",
+      "to": "@instant_messaging/im/_menu.html"
+    },
+    "im/_message.html": {
+      "repo": "YInstantMessaging",
+      "to": "@instant_messaging/im/_message.html"
+    },
+    "im/_sidebar.html": {
+      "repo": "YInstantMessaging",
+      "to": "@instant_messaging/im/_sidebar.html"
+    },
+    "im/base.html": {
+      "repo": "YInstantMessaging",
+      "to": "@instant_messaging/im/base.html"
+    },
+    "im/chat.html": {
+      "repo": "YInstantMessaging",
+      "to": "@instant_messaging/im/chat.html"
+    },
+    "im/index.html": {
+      "repo": "YInstantMessaging",
+      "to": "@instant_messaging/im/index.html"
+    },
+    "im/members.html": {
+      "repo": "YInstantMessaging",
+      "to": "@instant_messaging/im/members.html"
+    },
+    "im/notice.html": {
+      "repo": "YInstantMessaging",
+      "to": "@instant_messaging/im/notice.html"
+    },
+    "im/notifications.html": {
+      "repo": "YInstantMessaging",
+      "to": "@instant_messaging/im/notifications.html"
+    },
+    "im/profile.html": {
+      "repo": "YInstantMessaging",
+      "to": "@instant_messaging/im/profile.html"
+    },
+    "im/search.html": {
+      "repo": "YInstantMessaging",
+      "to": "@instant_messaging/im/search.html"
+    },
+    "im/thread.html": {
+      "repo": "YInstantMessaging",
+      "to": "@instant_messaging/im/thread.html"
+    },
+    "im/unavailable.html": {
+      "repo": "YInstantMessaging",
+      "to": "@instant_messaging/im/unavailable.html"
+    },
+    "microblogging/components/context_hero_card.html": {
+      "repo": "YSimulator",
+      "to": "@microblogging/microblogging/components/context_hero_card.html"
+    },
+    "microblogging/components/friends_panel.html": {
+      "repo": "YSimulator",
+      "to": "@microblogging/microblogging/components/friends_panel.html"
+    },
+    "microblogging/components/list.html": {
+      "repo": "YSimulator",
+      "to": "@microblogging/microblogging/components/list.html"
+    },
+    "microblogging/components/posts.html": {
+      "repo": "YSimulator",
+      "to": "@microblogging/microblogging/components/posts.html"
+    },
+    "microblogging/components/sidebar_ranked_list_card.html": {
+      "repo": "YSimulator",
+      "to": "@microblogging/microblogging/components/sidebar_ranked_list_card.html"
+    },
+    "microblogging/components/sidebar_user_card.html": {
+      "repo": "YSimulator",
+      "to": "@microblogging/microblogging/components/sidebar_user_card.html"
+    },
+    "microblogging/components/suggested_friends.html": {
+      "repo": "YSimulator",
+      "to": "@microblogging/microblogging/components/suggested_friends.html"
+    },
+    "microblogging/components/suggested_pages.html": {
+      "repo": "YSimulator",
+      "to": "@microblogging/microblogging/components/suggested_pages.html"
+    },
+    "microblogging/components/thread-post.html": {
+      "repo": "YSimulator",
+      "to": "@microblogging/microblogging/components/thread-post.html"
+    },
+    "microblogging/emotions.html": {
+      "repo": "YSimulator",
+      "to": "@microblogging/microblogging/emotions.html"
+    },
+    "microblogging/edit_profile.html": {
+      "repo": "YSimulator",
+      "to": "@microblogging/microblogging/edit_profile.html"
+    },
+    "microblogging/header.html": {
+      "repo": "YSimulator",
+      "to": "@microblogging/microblogging/header.html"
+    },
+    "microblogging/feed.html": {
+      "repo": "YSimulator",
+      "to": "@microblogging/microblogging/feed.html"
+    },
+    "microblogging/friends.html": {
+      "repo": "YSimulator",
+      "to": "@microblogging/microblogging/friends.html"
+    },
+    "microblogging/hashtag.html": {
+      "repo": "YSimulator",
+      "to": "@microblogging/microblogging/hashtag.html"
+    },
+    "microblogging/index.html": {
+      "repo": "YSimulator",
+      "to": "@microblogging/microblogging/index.html"
+    },
+    "microblogging/interest.html": {
+      "repo": "YSimulator",
+      "to": "@microblogging/microblogging/interest.html"
+    },
+    "microblogging/interview.html": {
+      "repo": "YSimulator",
+      "to": "@microblogging/microblogging/interview.html"
+    },
+    "microblogging/profile.html": {
+      "repo": "YSimulator",
+      "to": "@microblogging/microblogging/profile.html"
+    },
+    "microblogging/thread.html": {
+      "repo": "YSimulator",
+      "to": "@microblogging/microblogging/thread.html"
+    },
+    "photo/base.html": {
+      "repo": "YPhotoSharing",
+      "to": "@photo_sharing/photo/base.html"
+    },
+    "photo/components/posts.html": {
+      "repo": "YPhotoSharing",
+      "to": "@photo_sharing/photo/components/posts.html"
+    },
+    "photo/components/sidebar.html": {
+      "repo": "YPhotoSharing",
+      "to": "@photo_sharing/photo/components/sidebar.html"
+    },
+    "photo/feed.html": {
+      "repo": "YPhotoSharing",
+      "to": "@photo_sharing/photo/feed.html"
+    },
+    "photo/messages.html": {
+      "repo": "YPhotoSharing",
+      "to": "@photo_sharing/photo/messages.html"
+    },
+    "photo/profile.html": {
+      "repo": "YPhotoSharing",
+      "to": "@photo_sharing/photo/profile.html"
+    },
+    "photo/search.html": {
+      "repo": "YPhotoSharing",
+      "to": "@photo_sharing/photo/search.html"
+    },
+    "photo/suggestions.html": {
+      "repo": "YPhotoSharing",
+      "to": "@photo_sharing/photo/suggestions.html"
+    },
+    "shared/world_simulation_dating_story.html": {
+      "repo": "YDating",
+      "to": "@dating/shared/_ws_story.html"
+    }
+  },
+  "url_map": {
+    "YDating": [
+      "/<int:exp_id>/dating -> main.dating_home",
+      "/<int:exp_id>/dating/api/accounts -> main.dating_api_accounts",
+      "/<int:exp_id>/dating/api/act -> main.dating_api_act",
+      "/<int:exp_id>/dating/api/deck -> main.dating_api_deck",
+      "/<int:exp_id>/dating/api/history -> main.dating_api_history",
+      "/<int:exp_id>/dating/api/inbox -> main.dating_api_inbox",
+      "/<int:exp_id>/dating/api/leave -> main.dating_api_leave",
+      "/<int:exp_id>/dating/api/photo -> main.dating_api_photo",
+      "/<int:exp_id>/dating/api/state -> main.dating_api_state",
+      "/<int:exp_id>/dating/api/status -> main.dating_api_status",
+      "/<int:exp_id>/dating/chat/<match_id> -> main.dating_chat",
+      "/<int:exp_id>/dating/join -> main.dating_join",
+      "/<int:exp_id>/dating/matches -> main.dating_matches",
+      "/<int:exp_id>/dating/me -> main.dating_me",
+      "/<int:exp_id>/dating/media/<path:name> -> main.dating_media",
+      "/<int:exp_id>/dating/notice -> main.dating_notice",
+      "/<int:exp_id>/dating/notifications -> main.dating_notifications",
+      "/<int:exp_id>/dating/profile/<account_id> -> main.dating_profile",
+      "/<int:exp_id>/dating/search -> main.dating_search",
+      "/admin/client_details_dating/<int:uid> -> clientsr.client_details_dating",
+      "/admin/clients_dating/<idexp> -> clientsr.clients_dating",
+      "/admin/create_dating_client -> clientsr.create_dating_client_route",
+      "/admin/dating_analytics/<int:idexp> -> experiments.dating_analytics",
+      "/admin/dating_analytics/<int:idexp>/export.zip -> experiments.dating_analytics_export_all",
+      "/admin/dating_analytics/<int:idexp>/export/<table>.csv -> experiments.dating_analytics_export",
+      "/admin/dating_analytics/<int:idexp>/rebuild -> experiments.dating_analytics_rebuild",
+      "/admin/dating_analytics/compare -> experiments.dating_analytics_compare",
+      "/admin/dating_participants/<int:idexp> -> experiments.dating_participants",
+      "/admin/dating_participants/<int:idexp>/reset_credits -> experiments.dating_participants_reset_credits",
+      "/admin/dating_settings/<int:uid> -> experiments.dating_settings",
+      "/admin/prompts_dating/<int:uid> -> experiments.prompts_dating",
+      "/admin/reset_prompts_dating/<int:uid> -> experiments.reset_prompts_dating",
+      "/admin/update_dating_client/<int:uid> -> clientsr.update_dating_client",
+      "/admin/update_dating_settings/<int:uid> -> experiments.update_dating_settings",
+      "/admin/update_prompts_dating/<int:uid> -> experiments.update_prompts_dating"
+    ],
+    "YInstantMessaging": [
+      "/<int:exp_id>/im -> main.im_index",
+      "/<int:exp_id>/im/act -> main.im_act",
+      "/<int:exp_id>/im/api/chat/<chat_id>/history -> main.im_api_history",
+      "/<int:exp_id>/im/api/gateway -> main.im_api_gateway",
+      "/<int:exp_id>/im/api/link-preview -> main.im_api_link_preview",
+      "/<int:exp_id>/im/api/search -> main.im_api_search",
+      "/<int:exp_id>/im/api/status -> main.im_api_status",
+      "/<int:exp_id>/im/chat/<chat_id> -> main.im_chat",
+      "/<int:exp_id>/im/chat/<chat_id>/members -> main.im_members",
+      "/<int:exp_id>/im/chat/<chat_id>/topic/<int:topic_id> -> main.im_chat_topic",
+      "/<int:exp_id>/im/invite -> main.im_invite",
+      "/<int:exp_id>/im/notice -> main.im_notice",
+      "/<int:exp_id>/im/notifications -> main.im_notifications",
+      "/<int:exp_id>/im/profile/<account_id> -> main.im_profile",
+      "/<int:exp_id>/im/search -> main.im_search",
+      "/<int:exp_id>/im/thread/<message_id> -> main.im_thread",
+      "/admin/clients_im/<idexp> -> clientsr.clients_im",
+      "/admin/create_im_client -> clientsr.create_im_client_route",
+      "/admin/im/analytics/<int:idexp>/refresh -> experiments.im_analytics_refresh",
+      "/admin/im_artifact/<int:idexp>/<kind>/<path:name> -> experiments.im_artifact",
+      "/admin/im_export/<int:idexp> -> experiments.im_export",
+      "/admin/im_news_snapshot/<int:uid> -> experiments.im_news_snapshot",
+      "/admin/im_report/<int:idexp> -> experiments.im_report",
+      "/admin/prompts_im/<int:uid> -> experiments.prompts_im",
+      "/admin/reset_prompts_im/<int:uid> -> experiments.reset_prompts_im",
+      "/admin/update_im_advanced_settings/<int:uid> -> experiments.update_im_advanced_settings",
+      "/admin/update_prompts_im/<int:uid> -> experiments.update_prompts_im"
+    ],
+    "YPhotoSharing": [
+      "/<int:exp_id>/api/photo/feed/<string:user_id>/<string:timeline>/<string:mode>/<int:page> -> main.api_photo_feed",
+      "/<int:exp_id>/api/photo/post/<photo_id> -> main.api_photo_post",
+      "/<int:exp_id>/api/photo/post/<photo_id>/bookmark -> main.api_photo_toggle_bookmark",
+      "/<int:exp_id>/api/photo/post/<photo_id>/comments -> main.api_photo_create_comment",
+      "/<int:exp_id>/api/photo/post/<photo_id>/delete -> main.api_photo_delete_post",
+      "/<int:exp_id>/api/photo/post/<photo_id>/like -> main.api_photo_toggle_like",
+      "/<int:exp_id>/api/photo/post/<photo_id>/share -> main.api_photo_share_post",
+      "/<int:exp_id>/api/photo/profile/<user_id>/connections/<kind> -> main.api_photo_profile_connections",
+      "/<int:exp_id>/api/photo/profile/update -> main.api_photo_profile_update",
+      "/<int:exp_id>/api/photo/search -> main.api_photo_search",
+      "/<int:exp_id>/api/photo/share -> main.api_photo_share",
+      "/<int:exp_id>/api/photo/story/<story_id>/view -> main.api_photo_story_view",
+      "/<int:exp_id>/api/photo/story/create -> main.api_photo_create_story",
+      "/<int:exp_id>/api/photo/switch/user -> main.api_photo_switch_user",
+      "/<int:exp_id>/api/photo/switch/users -> main.api_photo_switch_users",
+      "/<int:exp_id>/photo/feed/<string:user_id>/<string:timeline>/<string:mode>/<int:page> -> main.photo_feed",
+      "/<int:exp_id>/photo/media/<path:filename> -> main.photo_media",
+      "/<int:exp_id>/photo/messages -> main.photo_messages",
+      "/<int:exp_id>/photo/profile/<user_id>/<string:mode>/<int:page> -> main.photo_profile",
+      "/<int:exp_id>/photo/search -> main.photo_search",
+      "/<int:exp_id>/photo/suggestions -> main.photo_suggestions",
+      "/admin/clients_photo/<idexp> -> clientsr.clients_photo",
+      "/photo/feed -> main.photo_feed_logged"
+    ],
+    "YForum": [
+      "/<int:exp_id>/api/forum_communities -> main.api_forum_communities",
+      "/<int:exp_id>/api/forum_search -> main.api_forum_search",
+      "/<int:exp_id>/api/rfeed/<string:user_id>/<string:timeline>/<string:mode>/<int:page> -> main.api_feed_reddit",
+      "/<int:exp_id>/communities -> main.communities_reddit",
+      "/<int:exp_id>/interview -> main.interview",
+      "/<int:exp_id>/publish_comment -> user_actions.publish_comment",
+      "/<int:exp_id>/publish_reddit -> user_actions.publish_post_reddit",
+      "/<int:exp_id>/rfeed -> main.rfeed_redirect",
+      "/<int:exp_id>/rfeed/<string:user_id>/<string:timeline>/<string:mode>/<int:page> -> main.feed_reddit",
+      "/<int:exp_id>/rnotifications -> main.rnotifications",
+      "/<int:exp_id>/rsearch -> main.search_reddit",
+      "/<int:exp_id>/rthread/<post_id> -> main.get_thread_reddit",
+      "/<int:exp_id>/subforum/<string:community_slug> -> main.subforum_reddit",
+      "/admin/clients_forum_hpc/<idexp> -> clientsr.clients_forum_hpc",
+      "/admin/create_forum_hpc_client -> clientsr.create_forum_hpc_client_route",
+      "/api/reddit/<int:exp_id>/chat/bootstrap -> api_reddit.api_forum_chat_bootstrap",
+      "/api/reddit/<int:exp_id>/chat/session -> api_reddit.api_forum_chat_open_session",
+      "/api/reddit/<int:exp_id>/chat/session/<int:session_id> -> api_reddit.api_forum_chat_get_session",
+      "/api/reddit/<int:exp_id>/chat/session/<int:session_id>/message -> api_reddit.api_forum_chat_send_message",
+      "/api/reddit/<int:exp_id>/comment -> api_reddit.api_comment",
+      "/api/reddit/<int:exp_id>/communities -> api_reddit.api_create_community",
+      "/api/reddit/<int:exp_id>/crosspost -> api_reddit.api_crosspost",
+      "/api/reddit/<int:exp_id>/crosspost/targets -> api_reddit.api_crosspost_targets",
+      "/api/reddit/<int:exp_id>/enrich/article/<article_id> -> api_reddit.api_enrich_article",
+      "/api/reddit/<int:exp_id>/enrich/image/<image_id> -> api_reddit.api_enrich_image",
+      "/api/reddit/<int:exp_id>/enrich/pending -> api_reddit.api_enrich_pending",
+      "/api/reddit/<int:exp_id>/feed -> api_reddit.api_feed",
+      "/api/reddit/<int:exp_id>/post -> api_reddit.api_post",
+      "/api/reddit/<int:exp_id>/post/<post_id>/delete -> api_reddit.api_delete_post",
+      "/api/reddit/<int:exp_id>/search -> api_reddit.api_search",
+      "/api/reddit/<int:exp_id>/thread/<post_id> -> api_reddit.api_thread",
+      "/api/reddit/<int:exp_id>/upload_image -> api_reddit.api_upload_image",
+      "/api/reddit/<int:exp_id>/upload_media -> api_reddit.api_upload_media",
+      "/api/reddit/<int:exp_id>/vote -> api_reddit.api_vote",
+      "/rfeed -> main.feeed_logged_reddit",
+      "/rnotifications -> main.rnotifications_logged"
+    ],
+    "YSimulator": [
+      "/<int:exp_id>/api/emotion/<emotion_id>/<int:page> -> main.api_emotion_posts",
+      "/<int:exp_id>/api/feed/<string:user_id>/<string:timeline>/<string:mode>/<int:page> -> main.api_feed",
+      "/<int:exp_id>/api/friends/<user_id>/<int:page> -> main.api_friends",
+      "/<int:exp_id>/api/hashtag_posts/<hashtag_id>/<int:page> -> main.api_hashtag_posts",
+      "/<int:exp_id>/api/header_search -> main.api_header_search",
+      "/<int:exp_id>/api/interest/<interest_id>/<int:page> -> main.api_interest_posts",
+      "/<int:exp_id>/api/profile/<user_id>/<string:mode>/<int:page> -> main.api_profile_posts",
+      "/<int:exp_id>/emotion/<emotion_id>/<int:page> -> main.get_post_emotion",
+      "/<int:exp_id>/feed/<string:user_id>/<string:timeline>/<string:mode>/<int:page> -> main.feed",
+      "/<int:exp_id>/friends/<user_id>/<int:page> -> main.get_friends",
+      "/<int:exp_id>/hashtag_posts/<hashtag_id>/<int:page> -> main.get_post_hashtags",
+      "/<int:exp_id>/interest/<interest_id>/<int:page> -> main.get_post_interest",
+      "/<int:exp_id>/publish -> user_actions.publish_post",
+      "/<int:exp_id>/thread/<post_id> -> main.get_thread",
+      "/feed -> main.feeed_logged"
+    ],
+    "YServer": [
+      "/admin/clients_standard/<idexp> -> clientsr.clients_standard",
+      "/admin/create_standard_client -> clientsr.create_standard_client",
+      "/admin/opinion_configuration_standard/<int:idexp> -> clientsr.opinion_configuration_standard",
+      "/admin/set_standard_opinion_distributions -> clientsr.set_standard_opinion_distributions",
+      "/admin/update_standard_client_llm/<int:uid> -> clientsr.update_standard_client_llm",
+      "/admin/update_standard_client_settings/<int:uid> -> clientsr.update_standard_client_settings",
+      "/admin/update_standard_recsys/<int:uid> -> clientsr.update_standard_recsys"
+    ],
+    "YServerReddit": [
+      "/admin/client_details_forum/<int:uid> -> clientsr.client_details_forum",
+      "/admin/clients_forum/<idexp> -> clientsr.clients_forum",
+      "/admin/create_forum_client -> clientsr.create_forum_client",
+      "/admin/opinion_configuration_forum/<int:idexp> -> clientsr.opinion_configuration_forum",
+      "/admin/prompts_forum/<int:uid> -> experiments.prompts_forum",
+      "/admin/set_forum_opinion_distributions -> clientsr.set_forum_opinion_distributions",
+      "/admin/update_forum_client_llm/<int:uid> -> clientsr.update_forum_client_llm",
+      "/admin/update_forum_client_settings/<int:uid> -> clientsr.update_forum_client_settings",
+      "/admin/update_forum_recsys/<int:uid> -> clientsr.update_forum_recsys"
+    ]
+  },
+  "known_platforms": {
+    "YDating": [
+      "dating"
+    ],
+    "YInstantMessaging": [
+      "instant_messaging"
+    ],
+    "YPhotoSharing": [
+      "photo_sharing"
+    ],
+    "YForum": [
+      "forum"
+    ],
+    "YSimulator": [
+      "microblogging"
+    ]
+  },
+  "renamed_templates": {
+    "microblogging/components/chat_panel.html": "shared/chat_panel.html",
+    "admin/forum_rss_resources.html": "admin/rss_resources.html",
+    "admin/forum_image_resources.html": "admin/image_resources.html"
+  }
+}

@@ -18,6 +18,12 @@ from y_web import db
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
+# the Dating modules live in their own repository: keep the old import names for the tests that drive them
+from y_web.tests import _platform_alias  # noqa: E402
+
+_platform_alias.install()
+collect_ignore = _platform_alias.absent_tests()
+
 
 def pytest_collection_modifyitems(config, items):
     """
@@ -120,8 +126,36 @@ def pytest_collection_modifyitems(config, items):
         "test_agent_form_optional_sections.py::test_the_appearance_feeds_the_dating_fields",
     )
 
+    # modules the platform repositories provide under their old core names (see _platform_alias): a test that
+    # imports one is skipped where no repository does
+    platform_modules = ("y_web.src.recsys", "y_web.src.commons.service")
+    absent_modules = []
+    for module in platform_modules:
+        try:
+            __import__(module)
+        except Exception:
+            absent_modules.append(module)
+
+    def _needs_absent_module(item):
+        if not absent_modules:
+            return None
+        try:
+            import inspect
+
+            source = inspect.getsource(getattr(item, "obj", None) or item.function)
+        except Exception:
+            return None
+        return next((m for m in absent_modules if m in source), None)
+
     for item in items:
         base = Path(str(getattr(item, "fspath", "") or "")).name
+        missing_module = _needs_absent_module(item)
+        if missing_module:
+            item.add_marker(
+                pytest.mark.skip(
+                    reason=f"{missing_module} is provided by a platform repository that is not installed"
+                )
+            )
         if (
             im_repo_missing and (base.startswith("test_im_") or _needs_im_runtime(item))
         ) or (im_runtime_missing and _needs_im_runtime(item)):
@@ -241,6 +275,9 @@ def app():
 
     # Create minimal Flask app
     app = Flask(__name__)
+    from y_web.platforms.template_globals import register_platform_globals
+
+    register_platform_globals(app)  # the admin pages ask the platforms for their labels
     app.config.update(
         {
             "TESTING": True,
@@ -267,6 +304,11 @@ def app():
     login_manager = LoginManager()
     login_manager.init_app(app)
     login_manager.login_view = "auth.login"
+
+    # what create_app() does for the installed platforms: their templates, static files and page slots
+    from y_web.platforms import extension
+
+    extension.install_platform_extensions(app)
 
     with app.app_context():
         from y_web.src.models import Admin_users, User_mgmt
@@ -374,4 +416,12 @@ def _world_simulation_start_leaves_experiment_databases_alone(request, monkeypat
     monkeypatch.setattr(
         eb, "_activate_member_frontends", lambda fed, admin_user=None: None
     )
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _dating_provider_is_registered():
+    """The tests that build their own application still see Dating: its provider is registered like at startup."""
+    if _platform_alias.installed():
+        _platform_alias.register_provider()
     yield

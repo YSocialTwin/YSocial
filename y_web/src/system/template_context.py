@@ -8,7 +8,7 @@ from flask import Flask
 from sqlalchemy import select
 
 from y_web import db
-from y_web.src.forum.ids import opaque_id
+from y_web.src.commons.ids import opaque_id
 
 
 def register_template_context(app: Flask) -> None:
@@ -49,10 +49,12 @@ def register_template_context(app: Flask) -> None:
                     return dict(feed_home_url="/admin/join_simulation")
                 exp = active_exps[0]
 
-            if exp.platform_type == "forum":
-                return dict(
-                    feed_home_url=f"/{exp.idexp}/rfeed/all/feed/rf/1?feed_type=new"
-                )
+            from y_web.platforms import registry
+
+            platform = registry.for_experiment(exp)
+            home_url = platform.feed_home_url(exp.idexp) if platform else None
+            if home_url:
+                return dict(feed_home_url=home_url)
 
             feed_user_id = None
             user_id_str = str(current_user.get_id() or "")
@@ -107,12 +109,32 @@ def register_template_context(app: Flask) -> None:
     )
     app.jinja_env.globals["platform_label"] = platform_label
 
+    from y_web.platforms.template_globals import register_platform_globals
+
+    register_platform_globals(app)
+
     def asset_v(filename: str) -> int:
-        """Modification time of a static file, used as ``?v=`` so edited CSS/JS is never served stale from cache."""
+        """Modification time of a static file, used as ``?v=`` so edited CSS/JS is never served stale from cache.
+
+        ``@<provider id or platform key>/<path>`` names a static file of a platform repository.
+        """
         import os
 
+        from y_web.platforms import registry
+
+        root = app.static_folder
+        if filename.startswith("@"):
+            key, _sep, filename = filename[1:].partition("/")
+            provider = registry.by_id(key) or registry.get(key)
+            root = (
+                str(provider.package_dir / "static")
+                if provider is not None and provider.package_dir
+                else None
+            )
+            if root is None:
+                return 0
         try:
-            return int(os.path.getmtime(os.path.join(app.static_folder, filename)))
+            return int(os.path.getmtime(os.path.join(root, filename)))
         except OSError:
             return 0
 

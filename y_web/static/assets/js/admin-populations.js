@@ -20,13 +20,8 @@ var AdminPopulations = (function() {
   };
 
   const popDetails = window.YS_DATA_POP_DETAILS;
-  const platformLabel = (platformType) => {
-      if (platformType === 'forum') return YI18n.t('Forum');
-      if (platformType === 'photo_sharing') return YI18n.t('Photo Sharing');
-      if (platformType === 'instant_messaging') return YI18n.t('Instant Messaging');
-      if (platformType === 'dating') return YI18n.t('Dating');
-      return YI18n.t('Microblogging');
-  };
+  // the platforms say how they are called and how their badge looks (window.YS_PLATFORMS, from the page head)
+  const platformLabel = (platformType) => window.ysPlatform(platformType).badge_text;
 
   if (popDetails) {
   createChartIfPresent("ages", {
@@ -437,7 +432,7 @@ var AdminPopulations = (function() {
           if (!cell || cell.length === 0) {
             return gridjs.html('<span class="ys-text-tiny-gray">' + YI18n.t('Standard') + '</span>');
           }
-          return gridjs.html(cell.map(f => '<span class="ys-plat-badge is-' + (f === 'dating' ? 'dating' : 'photo') + '">' + platformLabel(f) + '</span>').join(' '));
+          return gridjs.html(cell.map(f => '<span class="ys-plat-badge is-' + window.ysPlatform(f).badge + '">' + platformLabel(f) + '</span>').join(' '));
         },
       },
       { id: "size", name: YI18n.t('Agents') },
@@ -622,7 +617,7 @@ var AdminPopulations = (function() {
                   id: pop.id,
                   name: pop.name,
                   size: pop.size || 0,
-                  username_type: pop.username_type || 'microblogging'
+                  username_type: pop.username_type || window.YS_DEFAULT_PLATFORM
               }));
               renderMergeAvailablePopulations();
           })
@@ -709,7 +704,7 @@ var AdminPopulations = (function() {
               id: parsedId,
               name: data.name,
               size: parseInt(data.size, 10) || 0,
-              username_type: data.username_type || 'microblogging'
+              username_type: data.username_type || window.YS_DEFAULT_PLATFORM
           });
           renderMergeSelectedPopulations();
           renderMergeAvailablePopulations();
@@ -812,20 +807,26 @@ var AdminPopulations = (function() {
       age_classes: {}
   };
 
-  // Dating selectors (same component, labels as ids) and the defaults proposed by the form
-  const DATING_FIELDS = ['d_intents', 'd_seek_woman', 'd_seek_man'];
+  // Optional platform sections declare themselves in the markup of their form slot: a switch with
+  // ``data-optional-switch`` (``data-optional-wrapper``: the block it shows, ``data-optional-fields``: the selectors of
+  // the section, same component, labels as ids) and a fieldset with ``data-plan``, the defaults the form proposes.
+  const OPTIONAL_SWITCHES = Array.from(document.querySelectorAll('[data-optional-switch]'));
+  const OPTIONAL_FIELDS = {};
+  OPTIONAL_SWITCHES.forEach(box => {
+      OPTIONAL_FIELDS[box.id] = (box.getAttribute('data-optional-fields') || '').split(',').filter(Boolean);
+  });
+  const OPTIONAL_ALL_FIELDS = [].concat(...Object.values(OPTIONAL_FIELDS));
   // Appearance selectors: an optional section of its own, independent of the platform
   const APPEARANCE_FIELDS = ['hair_color', 'hair_length', 'hair_style', 'eye_color', 'skin_tone', 'build',
       'facial_hair', 'distinctive_features', 'mood', 'photo_style'].map(k => 'd_appearance_' + k);
-  DATING_FIELDS.concat(APPEARANCE_FIELDS).forEach(f => { multiSelectData[f] = {}; });
+  OPTIONAL_ALL_FIELDS.concat(APPEARANCE_FIELDS).forEach(f => { multiSelectData[f] = {}; });
 
-  function datingDefaults() {
-      const box = document.getElementById('dating-population-sections');
-      if (!box) { return; }
-      let d = {};
-      try { d = JSON.parse(box.getAttribute('data-defaults') || '{}'); } catch (e) { d = {}; }
-      const plan = {d_intents: d.intents, d_seek_woman: (d.seeking || {}).woman, d_seek_man: (d.seeking || {}).man};
-      applyDefaultsPlan(plan);
+  function optionalDefaults() {
+      document.querySelectorAll('[data-plan]').forEach(box => {
+          let plan = {};
+          try { plan = JSON.parse(box.getAttribute('data-plan') || '{}'); } catch (e) { plan = {}; }
+          applyDefaultsPlan(plan);
+      });
   }
 
   function appearanceDefaults() {
@@ -1061,7 +1062,7 @@ var AdminPopulations = (function() {
     
       // Validate percentages before submission
       const fieldsToValidate = ['education_levels', 'political_leanings', 'toxicity_levels', 'age_classes']
-          .concat(isDatingPlatform() ? DATING_FIELDS : [])
+          .concat(activeOptionalFields())
           .concat(isSwitchOn('include_appearance') ? APPEARANCE_FIELDS : []);
       for (const fieldName of fieldsToValidate) {
           const data = multiSelectData[fieldName];
@@ -1294,142 +1295,42 @@ var AdminPopulations = (function() {
       document.getElementById('activity_profiles_data').value = JSON.stringify(data);
   }
 
-  const PHOTO_FAVORITE_FILTER_DEFAULTS = [
-      'warm',
-      'vintage',
-      'mono',
-      'grain',
-      'bright',
-      'clean'
-  ];
-  const photoFavoriteFilters = new Set(PHOTO_FAVORITE_FILTER_DEFAULTS);
-  const photoSelectedFavoriteFilters = new Set(PHOTO_FAVORITE_FILTER_DEFAULTS);
-
-  function syncPhotoFavoriteFiltersField() {
-      const hidden = document.getElementById('photo_favorite_filters');
-      if (hidden) {
-          hidden.value = JSON.stringify(Array.from(photoSelectedFavoriteFilters));
-      }
-  }
-
-  function renderPhotoFavoriteFilters() {
-      const container = document.getElementById('photo_favorite_filters_tags');
-      if (!container) {
-          return;
-      }
-      container.innerHTML = Array.from(photoFavoriteFilters).map(tag => {
-          const active = photoSelectedFavoriteFilters.has(tag);
-          return `
-              <span class="profession-tag${active ? '' : ' inactive'}" data-filter-tag="${tag}" onclick="togglePhotoFavoriteFilterTag(this)">
-                  ${tag}
-              </span>
-          `;
-      }).join('');
-      syncPhotoFavoriteFiltersField();
-  }
-
-  function togglePhotoFavoriteFilterTag(tagElement) {
-      const tag = tagElement.dataset.filterTag;
-      if (!tag) {
-          return;
-      }
-      if (photoSelectedFavoriteFilters.has(tag)) {
-          photoSelectedFavoriteFilters.delete(tag);
-          tagElement.classList.add('inactive');
-      } else {
-          photoSelectedFavoriteFilters.add(tag);
-          photoFavoriteFilters.add(tag);
-          tagElement.classList.remove('inactive');
-      }
-      syncPhotoFavoriteFiltersField();
-      validatePhotoSharingDistributions();
-  }
-
-  function addPhotoFavoriteFilter() {
-      const input = document.getElementById('photo_favorite_filter_new');
-      if (!input) {
-          return;
-      }
-      const tag = input.value.trim().toLowerCase();
-      if (!tag) {
-          return;
-      }
-      photoFavoriteFilters.add(tag);
-      photoSelectedFavoriteFilters.add(tag);
-      input.value = '';
-      renderPhotoFavoriteFilters();
-      validatePhotoSharingDistributions();
-  }
-
-  function updatePhotoAttentionBudgetDistributionParams() {
-      const distribution = document.getElementById('photo_attention_budget_distribution');
-      const uniformParam = document.getElementById('photo_attention_budget_distribution_param');
-      const geometricParam = document.getElementById('photo_attention_budget_distribution_param_geometric');
-      const zipfParam = document.getElementById('photo_attention_budget_distribution_param_zipf');
-      const poissonParams = document.getElementById('photo_attention_budget_poisson_params');
-      const geometricParams = document.getElementById('photo_attention_budget_geometric_params');
-      const zipfParams = document.getElementById('photo_attention_budget_zipf_params');
-      if (!distribution || !uniformParam || !geometricParam || !zipfParam) {
-          return;
-      }
-
-      poissonParams.style.display = 'none';
-      geometricParams.style.display = 'none';
-      zipfParams.style.display = 'none';
-      uniformParam.disabled = true;
-      geometricParam.disabled = true;
-      zipfParam.disabled = true;
-
-      switch (distribution.value) {
-          case 'Poisson':
-              poissonParams.style.display = 'block';
-              uniformParam.disabled = false;
-              break;
-          case 'Geometric':
-              geometricParams.style.display = 'block';
-              geometricParam.disabled = false;
-              uniformParam.value = geometricParam.value;
-              break;
-          case 'Zipf':
-              zipfParams.style.display = 'block';
-              zipfParam.disabled = false;
-              uniformParam.value = zipfParam.value;
-              break;
-          default:
-              uniformParam.disabled = false;
-              break;
-      }
-  }
-
-  // Optional platform fields (Photo Sharing, Dating): a section is shown, validated and submitted only when its
+  // Optional platform fields (declared by the platforms' forms): a section is shown, validated and submitted only when its
   // switch is on; the population itself is not tied to a platform.
   function isSwitchOn(id) {
       const box = document.getElementById(id);
       return !!box && box.checked;
   }
 
-  function isDatingPlatform() {
-      return isSwitchOn('include_dating');
+  // The other platforms register their optional sections here, from the script of their own form slot:
+  // ``{toggle(), init(), isValid()}``, every member optional.
+  const platformSections = (window.YSocialPlatformSections = window.YSocialPlatformSections || []);
+
+  function eachPlatformSection(callback) {
+      platformSections.forEach(section => {
+          try {
+              callback(section);
+          } catch (error) {
+              console.error('Platform section failed', error);
+          }
+      });
+  }
+
+  function activeOptionalFields() {
+      return [].concat(...OPTIONAL_SWITCHES.filter(box => box.checked).map(box => OPTIONAL_FIELDS[box.id]));
   }
 
   function togglePlatformFields() {
-      const photo = isSwitchOn('include_photo_sharing');
-      const dating = isDatingPlatform();
-      const photoWrapper = document.getElementById('photo-sharing-config-wrapper');
-      if (photoWrapper) {
-          photoWrapper.classList.toggle('d-none', !photo);
-          if (photo) {
-              renderPhotoFavoriteFilters();
-              updatePhotoAttentionBudgetDistributionParams();
+      eachPlatformSection(section => section.toggle && section.toggle());
+      OPTIONAL_SWITCHES.forEach(box => {
+          const wrapper = document.getElementById(box.getAttribute('data-optional-wrapper'));
+          if (wrapper) {
+              wrapper.classList.toggle('d-none', !box.checked);
           }
-      }
-      const datingWrapper = document.getElementById('dating-config-wrapper');
-      if (datingWrapper) {
-          datingWrapper.classList.toggle('d-none', !dating);
-      }
-      document.querySelectorAll('[data-optional-section="dating"]').forEach(el => {
-          el.disabled = !dating;
-          el.hidden = !dating;
+          document.querySelectorAll('[data-optional-section="' + box.getAttribute('data-optional-switch') + '"]').forEach(el => {
+              el.disabled = !box.checked;
+              el.hidden = !box.checked;
+          });
       });
       const appearance = isSwitchOn('include_appearance');
       const appearanceWrapper = document.getElementById('appearance-config-wrapper');
@@ -1445,59 +1346,7 @@ var AdminPopulations = (function() {
       if (picturesBox) { picturesBox.classList.toggle('d-none', !pictures); }
       const picturesFields = document.getElementById('profile-pictures-fields');
       if (picturesFields) { picturesFields.disabled = !pictures; }
-      validatePhotoSharingDistributions();
       validateFormFields();
-  }
-
-  // kept for the pages and tests that still call the former name
-  function togglePhotoSharingConfigPanel() {
-      togglePlatformFields();
-  }
-
-  function validatePhotoSharingDistributions() {
-      const wrapper = document.getElementById('photo-sharing-config-wrapper');
-      if (!wrapper || wrapper.classList.contains('d-none')) {
-          return true;
-      }
-
-      const valuesFor = (ids) => ids.map(id => parseFloat((document.getElementById(id) || {}).value || '0') || 0);
-      const storyTotal = valuesFor([
-          'photo_story_public_percentage',
-          'photo_story_followers_percentage',
-          'photo_story_private_percentage'
-      ]).reduce((sum, value) => sum + value, 0);
-      const creatorTotal = valuesFor([
-          'photo_creator_standard_percentage',
-          'photo_creator_pro_percentage',
-          'photo_creator_influencer_percentage'
-      ]).reduce((sum, value) => sum + value, 0);
-
-      const storyValidation = document.getElementById('photo_story_visibility_validation');
-      const creatorValidation = document.getElementById('photo_creator_tier_validation');
-      if (storyValidation) {
-          storyValidation.style.display = Math.abs(storyTotal - 100) < 0.01 ? 'none' : 'block';
-      }
-      if (creatorValidation) {
-          creatorValidation.style.display = Math.abs(creatorTotal - 100) < 0.01 ? 'none' : 'block';
-      }
-
-      return Math.abs(storyTotal - 100) < 0.01 &&
-          Math.abs(creatorTotal - 100) < 0.01 &&
-          photoSelectedFavoriteFilters.size > 0;
-  }
-
-  function photoSharingFormIsValid() {
-      const wrapper = document.getElementById('photo-sharing-config-wrapper');
-      if (!wrapper || wrapper.classList.contains('d-none')) {
-          return true;
-      }
-
-      const minBudget = parseInt((document.getElementById('photo_attention_budget_min') || {}).value || '0', 10);
-      const maxBudget = parseInt((document.getElementById('photo_attention_budget_max') || {}).value || '0', 10);
-      if (Number.isNaN(minBudget) || Number.isNaN(maxBudget) || minBudget <= 0 || maxBudget <= 0 || minBudget > maxBudget) {
-          return false;
-      }
-      return validatePhotoSharingDistributions();
   }
 
   // Initialize on page load
@@ -1516,12 +1365,12 @@ var AdminPopulations = (function() {
                   validatePercentages();
                   updateHiddenField();
               }
-      renderPhotoFavoriteFilters();
-      datingDefaults();
+      eachPlatformSection(section => section.init && section.init());
+      optionalDefaults();
       appearanceDefaults();
-      // image model: one of the YDating alternatives or any Hugging Face model id
+      // image model: one of the proposed alternatives or any Hugging Face model id
       document.querySelectorAll('[data-diffusion-select]').forEach(select => {
-          const text = select.closest('.dating-diffusion').querySelector('[data-diffusion-text]');
+          const text = select.closest('[data-diffusion-group]').querySelector('[data-diffusion-text]');
           select.addEventListener('change', () => {
               if (select.value === '__other__') { text.hidden = false; text.value = ''; text.focus(); }
               else { text.value = select.value; text.hidden = true; }
@@ -1573,10 +1422,10 @@ var AdminPopulations = (function() {
       const hasEducation = Object.keys(multiSelectData.education_levels).length > 0;
       const hasPolitical = Object.keys(multiSelectData.political_leanings).length > 0;
       const hasToxicity = Object.keys(multiSelectData.toxicity_levels).length > 0;
-      const photoSharingValid = photoSharingFormIsValid();
+      const platformSectionsValid = platformSections.every(section => !section.isValid || section.isValid());
     
       const submitBtn = document.getElementById('create_population_btn');
-      const isValid = popName && nAgents && hasAgeClasses && hasEducation && hasPolitical && hasToxicity && photoSharingValid;
+      const isValid = popName && nAgents && hasAgeClasses && hasEducation && hasPolitical && hasToxicity && platformSectionsValid;
     
       submitBtn.disabled = !isValid;
     
@@ -1605,14 +1454,6 @@ var AdminPopulations = (function() {
           document.getElementById('toxicity_levels_display_wrapper').style.borderColor = '#ddd';
       }
 
-      const photoWrapper = document.getElementById('photo-sharing-config-wrapper');
-      if (photoWrapper && !photoWrapper.classList.contains('d-none')) {
-          const validPhoto = photoSharingValid;
-          const panel = document.getElementById('photo-sharing-config-panel');
-          if (panel) {
-              panel.style.borderColor = validPhoto ? '#ddd' : '#fcc';
-          }
-      }
     
       return isValid;
   }
@@ -1632,12 +1473,8 @@ var AdminPopulations = (function() {
       toggleActivityProfiles,
       toggleProfessionBackgrounds,
       toggleProfessionTag,
-      togglePhotoSharingConfigPanel,
       togglePlatformFields,
-      togglePhotoFavoriteFilterTag,
-      addPhotoFavoriteFilter,
-      updatePhotoAttentionBudgetDistributionParams,
-      validatePhotoSharingDistributions,
+      validateFormFields,
       updateFemalePercentage,
       updateMalePercentage,
       toggleDropdown,

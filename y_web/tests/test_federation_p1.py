@@ -7,6 +7,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from y_web.tests._platform_repos import gateway_action, platform_static_path
+
 pytest.importorskip("ysocial_federation", reason="the federation SDK is not installed")
 
 from ysocial_federation.coordinator.db import SCHEMA  # noqa: E402
@@ -74,40 +76,44 @@ def test_the_community_slug_becomes_the_topic_name_the_forum_server_lists(
     session = _Session(
         [{"id": 1, "name": "Climate Change"}, {"id": 2, "name": "music"}]
     )
-    assert ho.forum_community(exp, "climate-change", session) == "Climate Change"
-    assert ho.forum_community(exp, "r/music", session) == "music"
+    assert ho.community_of(exp, "forum", "climate-change", session) == "Climate Change"
+    assert ho.community_of(exp, "forum", "r/music", session) == "music"
     assert session.urls[0] == "http://127.0.0.1:5099/get_topics"
-    assert ho.forum_community(exp, "", session) is None
+    assert ho.community_of(exp, "forum", "", session) is None
     assert (
-        ho.forum_community(exp, "not-a-topic", session) is None
+        ho.community_of(exp, "forum", "not-a-topic", session) is None
     )  # a community that is not a topic: the default board
 
 
 def test_an_unreachable_forum_server_means_the_default_community(tmp_path, monkeypatch):
     exp = _exp(tmp_path, monkeypatch)
-    assert ho.forum_community(exp, "music", _Session([], status=500)) is None
+    assert ho.community_of(exp, "forum", "music", _Session([], status=500)) is None
 
     class Down:
         def get(self, *a, **k):
             raise OSError("down")
 
-    assert ho.forum_community(exp, "music", Down()) is None
+    assert ho.community_of(exp, "forum", "music", Down()) is None
 
 
 def test_forum_post_carries_the_community_only_when_there_is_one():
     assert (
-        ho.forum_post("t", [{"member": "m", "text": "x"}], "Music")["community"]
+        gateway_action("forum", "t", [{"member": "m", "text": "x"}], community="Music")[
+            "community"
+        ]
         == "Music"
     )
-    assert "community" not in ho.forum_post("t", [{"member": "m", "text": "x"}])
-    assert "community" not in ho.forum_post("t", [], None)
+    assert "community" not in gateway_action(
+        "forum", "t", [{"member": "m", "text": "x"}]
+    )
+    assert "community" not in gateway_action("forum", "t", [])
 
 
 # -- (3) dating story ----------------------------------------------------------------------------------------------
 def test_the_dating_route_sends_the_story_only_with_the_explicit_choice():
-    text = pathlib.Path("y_web/routes/social/dating_participant.py").read_text(
-        encoding="utf-8"
-    )
+    text = pathlib.Path(
+        "external/YDating/ysocial_platform/routes/social_dating_participant.py"
+    ).read_text(encoding="utf-8")
     assert (
         "MESSAGE_ACTIONS" in text
         and "STORY_EVENTS" in text
@@ -143,9 +149,14 @@ def test_the_dating_composer_has_the_explicit_story_choice_for_enrolled_people_o
     for event in ("after_date_continue", "after_date_ghost", "after_date_close"):
         assert f'value="{event}"' in html
     assert 'id="ws-dating-story"' in html and 'id="ws-dating-story-text"' in html
-    base = pathlib.Path("y_web/templates/dating/base.html").read_text(encoding="utf-8")
-    assert "shared/world_simulation_dating_story.html" in base
-    js = pathlib.Path("y_web/static/assets/js/dating-participant.js").read_text(
+    base = pathlib.Path(
+        "external/YDating/ysocial_platform/templates/participant/base.html"
+    )
+    if base.exists():  # the page belongs to the YDating repository
+        assert "shared/world_simulation_dating_story.html" in base.read_text(
+            encoding="utf-8"
+        )
+    js = platform_static_path("YDating", "js/dating-participant.js").read_text(
         encoding="utf-8"
     )
     assert "item.story = { event: storyEl.value }" in js and "isMessage" in js
@@ -246,9 +257,11 @@ def test_link_and_image_link_posts_hide_the_also_post_on_box():
         and "#image-url" in js
         and "data-ws-crosspost" in js
     )
+    from y_web.tests._platform_repos import forum_file, microblogging_file
+
     for route in (
-        "y_web/routes/interactions/forum.py",
-        "y_web/routes/interactions/microblogging.py",
+        forum_file("y_web/routes/interactions/forum.py"),
+        microblogging_file("y_web/routes/interactions/microblogging.py"),
     ):
         assert "if not url" in pathlib.Path(route).read_text(
             encoding="utf-8"

@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import select
 
+from y_web.tests._platform_repos import microblogging_file, requires_platform
 from y_web.tests._sa2_stubs import _FakeSelect, _ScalarsResult, _SelectRoutingSession
 
 pytestmark = pytest.mark.unit
@@ -24,12 +25,12 @@ def test_microblog_chat_blueprint_prefix():
 
 
 def test_microblog_chat_models_are_bound_to_experiment_db():
-    from y_web.src.models import ForumChatMessage, ForumChatSession
+    from y_web.src.models import ChatMessage, ChatSession
 
-    assert ForumChatSession.__bind_key__ == "db_exp"
-    assert ForumChatSession.__tablename__ == "forum_chat_sessions"
-    assert ForumChatMessage.__bind_key__ == "db_exp"
-    assert ForumChatMessage.__tablename__ == "forum_chat_messages"
+    assert ChatSession.__bind_key__ == "db_exp"
+    assert ChatSession.__tablename__ == "forum_chat_sessions"
+    assert ChatMessage.__bind_key__ == "db_exp"
+    assert ChatMessage.__tablename__ == "forum_chat_messages"
 
 
 def test_microblog_chat_payload_helpers_include_expected_fields():
@@ -103,6 +104,7 @@ def test_microblog_chat_reply_strips_hashtags():
     assert "schools" in cleaned
 
 
+@requires_platform("YPhotoSharing")
 def test_photo_sharing_experiment_db_path_prefers_yphotosharing(monkeypatch, tmp_path):
     from y_web.routes.api.interview import _memory
 
@@ -468,34 +470,34 @@ def test_microblog_chat_routes_are_exposed():
 
 def test_microblog_chat_component_is_reusable_and_mounted():
     panel_template = Path(
-        str(_REPO_ROOT / "y_web/templates/microblogging/components/chat_panel.html")
+        microblogging_file("y_web/templates/microblogging/components/chat_panel.html")
     ).read_text()
     feed_template = Path(
-        str(_REPO_ROOT / "y_web/templates/microblogging/feed.html")
+        microblogging_file("y_web/templates/microblogging/feed.html")
     ).read_text()
     thread_template = Path(
-        str(_REPO_ROOT / "y_web/templates/microblogging/thread.html")
+        microblogging_file("y_web/templates/microblogging/thread.html")
     ).read_text()
     profile_template = Path(
-        str(_REPO_ROOT / "y_web/templates/microblogging/profile.html")
+        microblogging_file("y_web/templates/microblogging/profile.html")
     ).read_text()
     friends_template = Path(
-        str(_REPO_ROOT / "y_web/templates/microblogging/friends.html")
+        microblogging_file("y_web/templates/microblogging/friends.html")
     ).read_text()
     hashtag_template = Path(
-        str(_REPO_ROOT / "y_web/templates/microblogging/hashtag.html")
+        microblogging_file("y_web/templates/microblogging/hashtag.html")
     ).read_text()
     interest_template = Path(
-        str(_REPO_ROOT / "y_web/templates/microblogging/interest.html")
+        microblogging_file("y_web/templates/microblogging/interest.html")
     ).read_text()
     emotions_template = Path(
-        str(_REPO_ROOT / "y_web/templates/microblogging/emotions.html")
+        microblogging_file("y_web/templates/microblogging/emotions.html")
     ).read_text()
 
-    assert 'id="microblog-chat-panel"' in panel_template
-    assert 'id="microblog-chat-collapse-badge"' in panel_template
-    assert 'id="microblog-chat-list"' in panel_template
-    assert 'id="microblog-chat-compose"' in panel_template
+    assert 'id="ys-chat-panel"' in panel_template
+    assert 'id="ys-chat-collapse-badge"' in panel_template
+    assert 'id="ys-chat-list"' in panel_template
+    assert 'id="ys-chat-compose"' in panel_template
 
     for template in (
         feed_template,
@@ -507,14 +509,12 @@ def test_microblog_chat_component_is_reusable_and_mounted():
         emotions_template,
     ):
         assert "{% if experiment_memory_enabled %}" in template
-        assert '{% include "microblogging/components/chat_panel.html" %}' in template
-        assert "assets/js/microblog-chat.js" in template
+        assert '{% include "shared/chat_panel.html" %}' in template
+        assert "assets/js/ys-chat.js" in template
 
 
 def test_microblog_chat_js_escapes_rendered_content():
-    js_source = Path(
-        str(_REPO_ROOT / "y_web/static/assets/js/microblog-chat.js")
-    ).read_text()
+    js_source = Path(str(_REPO_ROOT / "y_web/static/assets/js/ys-chat.js")).read_text()
 
     assert "function escapeHtml" in js_source
     assert "function formatMessageHtml" in js_source
@@ -522,7 +522,7 @@ def test_microblog_chat_js_escapes_rendered_content():
     assert "function markSessionRead" in js_source
     assert "function isSessionUnread" in js_source
     assert "function getUnreadSessionCount" in js_source
-    assert "microblog-chat-collapse-badge" in js_source
+    assert "ys-chat-collapse-badge" in js_source
     assert "readStateKey" in js_source
     assert "replace(/^\\s+/, '')" in js_source
     assert "${escapeHtml(preview)}" in js_source

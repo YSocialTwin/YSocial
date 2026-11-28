@@ -21,6 +21,8 @@ from requests import post
 from sklearn.utils import deprecated
 
 from y_web import db
+from y_web.platforms import registry
+from y_web.platforms.base import STANDARD
 from y_web.src.hpc.platforms import find_hpc_platform, get_hpc_platform
 from y_web.src.models import Exps
 from y_web.src.simulation.subprocess_env import build_subprocess_env, ray_safe_cmd
@@ -163,7 +165,7 @@ def _clear_stale_hpc_server_pid(exp, *, exp_folder: Optional[str] = None) -> boo
 
 def start_hpc_server(exp):
     """
-    Start the y_server using subprocess.Popen.
+    Start the platform server using subprocess.Popen.
 
     This function launches a server process for an experiment. For PostgreSQL databases,
     it uses gunicorn WSGI server. For SQLite databases, it uses the standard Python
@@ -193,7 +195,8 @@ def start_hpc_server(exp):
         return os.path.join(resource_external, repo_name)
 
     _spec = find_hpc_platform(exp.platform_type)
-    sys.path.append(_external_repo_dir(_spec.runtime_repo if _spec else "YSimulator"))
+    if _spec:
+        sys.path.append(_external_repo_dir(_spec.runtime_repo))
 
     exp_folder = _resolve_hpc_experiment_folder(exp)
     _clear_hpc_runtime_markers(exp_folder)
@@ -228,30 +231,10 @@ def start_hpc_server(exp):
     server_dir = _external_repo_dir(spec.server_repo)
     script_path = os.path.join(_external_repo_dir(spec.runtime_repo), "run_server.py")
 
+    provider = registry.resolve(exp)
     if spec.validates_config:
-        if spec.key == "dating":
-            from y_web.src.dating.validation import validate_dating_folder
-
-            validate_dating_folder(exp_folder, _external_repo_dir(spec.runtime_repo))
-        elif spec.key == "forum":
-            from y_web.src.forum.validation import validate_forum_folder
-
-            validate_forum_folder(exp_folder, _external_repo_dir(spec.runtime_repo))
-        else:
-            from y_web.src.im.validation import validate_im_folder
-
-            validate_im_folder(exp_folder, _external_repo_dir(spec.runtime_repo))
-    if spec.key == "dating":
-        # the settings that shape the run are fixed from the first start (S3 lock)
-        from y_web.src.dating import server_settings
-
-        _config_file = os.path.join(exp_folder, "server_config.json")
-        with open(_config_file, "r", encoding="utf-8") as handle:
-            _server_config = json.load(handle)
-        if server_settings.ensure_humans(_server_config):  # people are always welcome
-            with open(_config_file, "w", encoding="utf-8") as handle:
-                json.dump(_server_config, handle, indent=4)
-        server_settings.write_lock(exp_folder, _server_config)
+        provider.validate_hpc_folder(exp_folder, _external_repo_dir(spec.runtime_repo))
+    provider.prepare_hpc_server(exp_folder)
 
     # Validate that script_path exists (skip check for PyInstaller bundles)
     # Check multiple PyInstaller indicators
@@ -556,33 +539,8 @@ def start_hpc_server(exp):
                 )
                 if attempt == max_retries - 1:
                     print("Warning: Server may not be fully started, proceeding anyway")
-    if getattr(exp, "platform_type", "") == "instant_messaging":
-        _start_im_gateway_when_ready(exp)
+    registry.resolve(exp).after_hpc_server_started(exp)
     return process
-
-
-def _start_im_gateway_when_ready(exp):
-    """Human participation does not depend on the agent clients: the gateway starts with the server.
-
-    It runs in the background (the server may need a while to be ready) and a failure is only a warning.
-    """
-    import threading
-
-    exp_folder = _resolve_hpc_experiment_folder(exp)
-
-    def _run():
-        try:
-            from y_web.src.hpc.client import (
-                _start_im_human_gateway,
-                _wait_for_hpc_server_ready,
-            )
-
-            _wait_for_hpc_server_ready(exp_folder, timeout_seconds=180)
-            _start_im_human_gateway(exp_folder)
-        except Exception as exc:  # noqa: BLE001
-            print(f"Warning: human gateway not started with the server: {exc}")
-
-    threading.Thread(target=_run, name="im-gateway-start", daemon=True).start()
 
 
 def stop_hpc_server(exp_id):
@@ -623,23 +581,10 @@ def stop_hpc_server(exp_id):
             )
             return True
 
-        if exp.platform_type == "instant_messaging":
-            try:  # reverse of the start order: gateway first, then the server (plan 4.8)
-                from y_web.src.im.gateway_process import stop_gateway
-
-                stop_gateway(exp_folder)
-            except Exception as exc:  # noqa: BLE001
-                print(f"Warning: human gateway not stopped cleanly: {exc}")
-
-        if exp.platform_type == "dating":
-            try:  # reverse of the start order: gateway first, then the server
-                from y_web.src.dating.gateway import (
-                    stop_gateway as _stop_dating_gateway,
-                )
-
-                _stop_dating_gateway(exp_folder)
-            except Exception as exc:  # noqa: BLE001
-                print(f"Warning: human gateway not stopped cleanly: {exc}")
+        try:
+            registry.resolve(exp).stop_hpc_gateway(exp_folder)
+        except Exception as exc:  # noqa: BLE001
+            print(f"Warning: human gateway not stopped cleanly: {exc}")
 
         pid = exp.server_pid
         print(f"Terminating HPC server process with PID {pid}...")
@@ -704,7 +649,7 @@ def stop_hpc_server(exp_id):
 @deprecated
 def start_server_screen(exp):
     """
-    Start the y_server in a detached screen (DEPRECATED).
+    Start the platform server in a detached screen (DEPRECATED).
 
     This function is deprecated in favor of start_server() which uses subprocess.Popen.
     It is kept for backward compatibility but should not be used in new code.
@@ -714,36 +659,32 @@ def start_server_screen(exp):
     """
     from y_web.src.simulation.server import build_screen_command
 
-    yserver_path = os.path.dirname(os.path.abspath(__file__)).split("y_web")[0]
-    sys.path.append(f"{yserver_path}{os.sep}external{os.sep}YServer{os.sep}")
+    engine_root = os.path.dirname(os.path.abspath(__file__)).split("y_web")[0]
+    runtime = registry.resolve(exp.platform_type, STANDARD).standard_runtime
+    if runtime is not None:
+        sys.path.append(
+            f"{engine_root}{os.sep}external{os.sep}{runtime.server_repo}{os.sep}"
+        )
     BASE_DIR = os.path.dirname(os.path.abspath(__file__)).split("utils")[0]
 
     if "database_server.db" in exp.db_name:
-        config = f"{yserver_path}y_web{os.sep}{exp.db_name.split('database_server.db')[0]}config_server.json"
+        config = f"{engine_root}y_web{os.sep}{exp.db_name.split('database_server.db')[0]}config_server.json"
         exp_uid = exp.db_name.split(os.sep)[1]
     else:
         uid = exp.db_name.removeprefix("experiments_")
         exp_uid = f"{uid}{os.sep}"
         config = (
-            f"{yserver_path}y_web{os.sep}experiments{os.sep}{exp_uid}config_server.json"
+            f"{engine_root}y_web{os.sep}experiments{os.sep}{exp_uid}config_server.json"
         )
 
-    if exp.platform_type == "microblogging":
-        screen_command = build_screen_command(
-            script_path=f"{yserver_path}external{os.sep}YServer{os.sep}y_server_run.py",
-            config_path=f"{config}",
-            screen_name=f"{exp_uid.replace(f'{os.sep}', '')}",
-        )
-
-    elif exp.platform_type == "forum":
-        screen_command = build_screen_command(
-            script_path=f"{yserver_path}external{os.sep}YServerReddit{os.sep}y_server_run.py",
-            config_path=f"{config}",
-            screen_name=f"{exp_uid.replace(f'{os.sep}', '')}",
-        )
-        # subprocess.run(cmd, shell=True, check=True)
-    else:
+    runtime = registry.resolve(exp).standard_runtime
+    if runtime is None:
         raise NotImplementedError(f"Unsupported platform {exp.platform_type}")
+    screen_command = build_screen_command(
+        script_path=f"{engine_root}external{os.sep}{runtime.server_repo}{os.sep}{runtime.server_script}",
+        config_path=f"{config}",
+        screen_name=f"{exp_uid.replace(f'{os.sep}', '')}",
+    )
 
     # Command to run in the detached screen
     # screen_command = f"screen -dmS {exp_uid.replace(f'{os.sep}', '')} {flask_command}"

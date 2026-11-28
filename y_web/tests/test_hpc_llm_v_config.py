@@ -13,6 +13,8 @@ from unittest.mock import Mock, patch
 
 import pytest
 
+from y_web.tests._platform_repos import photo_file
+
 pytestmark = pytest.mark.integration
 
 
@@ -327,18 +329,23 @@ class TestHPCLLMVConfig:
         )
 
     def test_photo_client_source_contains_yphotosharing_fields(self):
-        crud_source = open(
-            str(_REPO_ROOT / "y_web/routes/admin/sub/clients/_crud.py"),
-            "r",
-            encoding="utf-8",
-        ).read()
+        from y_web.tests._platform_repos import platform_source
+
+        crud_source = platform_source(
+            "YPhotoSharing", "photo/hpc.py"
+        ) + platform_source("YPhotoSharing", "photo/hpc_client.py")
         template_source = open(
-            str(_REPO_ROOT / "y_web/templates/admin/clients_photo.html"),
+            str(photo_file("y_web/templates/admin/clients_photo.html")),
             "r",
             encoding="utf-8",
         ).read()
 
-        assert 'url_for("clientsr.clients_photo"' in crud_source
+        from y_web.platforms import registry
+
+        # the creation page of the platform is stated by its provider
+        assert registry.get("photo_sharing").clients_page("HPC") == (
+            "clientsr.clients_photo"
+        )
         assert '"llm_vision"' in crud_source
         assert '"use_local_diffusion"' in crud_source
         assert '"local_diffusion_model"' in crud_source

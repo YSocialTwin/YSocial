@@ -47,6 +47,27 @@ def _pybabel(*args):
         raise SystemExit(result.returncode)
 
 
+def _provider_modules():
+    """Platform providers declare part of the catalogue texts (``catalog_texts``): they are extracted too."""
+    return sorted(
+        str(p.relative_to(ROOT))
+        for p in (ROOT / "external").glob("*/ysocial_platform/provider.py")
+    )
+
+
+def _platform_sources():
+    """Pages and code of the platform repositories that have no catalog of their own.
+
+    Their templates and Python call the core ``_()``: without their texts in ``messages.pot`` the pages of those
+    platforms lose their translation. A platform that ships its own catalog (YCreator: domain ``creator``) is left out.
+    """
+    return sorted(
+        str(p.relative_to(ROOT))
+        for p in (ROOT / "external").glob("*/ysocial_platform")
+        if p.is_dir() and not (p / "translations").is_dir()
+    )
+
+
 def extract(output=POT):
     _pybabel(
         "extract",
@@ -58,6 +79,8 @@ def extract(output=POT):
         "--no-location",
         "--sort-output",
         "y_web",
+        *_provider_modules(),
+        *_platform_sources(),
     )
 
 
@@ -101,10 +124,16 @@ def check():
         extract(fresh)
         fresh_ids = _msgids(read_po(fresh.open("rb")))
     committed_ids = _msgids(read_po(POT.open("rb"))) if POT.is_file() else set()
-    if fresh_ids != committed_ids:
+    new_ids = fresh_ids - committed_ids
+    gone_ids = committed_ids - fresh_ids
+    if not _provider_modules() or not _platform_sources():
+        # a checkout of the core alone (CI) has no platform repository: the texts the providers declare and those of
+        # the platform pages cannot be extracted there, so a committed id missing from the fresh extraction proves nothing
+        gone_ids = set()
+    if new_ids or gone_ids:
         problems.append(
-            f"messages.pot is stale ({len(fresh_ids - committed_ids)} new, "
-            f"{len(committed_ids - fresh_ids)} removed): run `catalogs.py update` and commit it"
+            f"messages.pot is stale ({len(new_ids)} new, "
+            f"{len(gone_ids)} removed): run `catalogs.py update` and commit it"
         )
     for lang in languages():
         po = TRANSLATIONS / lang / "LC_MESSAGES" / "messages.po"

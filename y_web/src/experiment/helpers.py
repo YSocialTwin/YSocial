@@ -15,7 +15,6 @@ from sqlalchemy.orm import sessionmaker
 
 from y_web import db
 from y_web.src.experiment.schema import ensure_experiment_schema_for_uri
-from y_web.src.im import is_im_experiment
 from y_web.src.models import Exps, User_mgmt
 from y_web.src.system.path_utils import get_writable_path
 
@@ -97,13 +96,15 @@ def _experiment_engine_uri(experiment: Exps) -> Optional[str]:
 
     if base_uri.startswith("sqlite"):
         db_name = str(getattr(experiment, "db_name", "") or "").replace("\\", os.sep)
-        if getattr(experiment, "platform_type", "") == "photo_sharing":
-            photo_folder = os.path.dirname(db_name)
-            photo_db_path = get_writable_path(
-                os.path.join("y_web", photo_folder, "yphotosharing.db")
+        from y_web.platforms import registry
+
+        own_file = registry.resolve(experiment).database_file_name
+        if own_file:
+            own_path = get_writable_path(
+                os.path.join("y_web", os.path.dirname(db_name), own_file)
             )
-            os.makedirs(os.path.dirname(photo_db_path), exist_ok=True)
-            return f"sqlite:///{photo_db_path}"
+            os.makedirs(os.path.dirname(own_path), exist_ok=True)
+            return f"sqlite:///{own_path}"
 
         db_path = get_writable_path(os.path.join("y_web", db_name))
         os.makedirs(os.path.dirname(db_path), exist_ok=True)
@@ -135,10 +136,13 @@ def open_experiment_session(experiment: Exps):
         return None, None
 
     engine = create_engine(uri, pool_pre_ping=True)
-    if is_im_experiment(experiment):
-        pass  # IM owns its schema: YWeb only reads it
-    elif getattr(experiment, "platform_type", "") == "photo_sharing":
-        _ensure_photo_sharing_orm_tables(engine, uri)
+    from y_web.platforms import registry
+
+    provider = registry.resolve(experiment)
+    if provider.marker_table:
+        pass  # the runtime owns its schema: YWeb only reads it
+    elif provider.ensure_database_schema(engine, uri):
+        pass  # the platform created it
     else:
         _ensure_experiment_orm_tables(engine)
         ensure_experiment_schema_for_uri(uri)
@@ -169,57 +173,9 @@ def _ensure_experiment_orm_tables(engine) -> None:
 
     ensure_text_key_reply_inbox(
         engine
-    )  # string user ids (YForum): before create_all makes it with INTEGER
+    )  # string user ids (some runtimes): before create_all makes it with INTEGER
     if tables:
         db.metadata.create_all(bind=engine, tables=tables)
-
-
-def _ensure_photo_sharing_orm_tables(engine, uri: Optional[str] = None) -> None:
-    """
-    Create the complete YPhotoSharing ORM schema on the target engine.
-
-    The external YPhotoSharing package ships with its own SQLAlchemy Base and
-    model graph, which includes the ``user_mgmt`` table required by photo
-    experiments. We import it lazily so a missing or partially initialised
-    photo database can be repaired on first use.
-    """
-    try:
-        from y_web.src.system.path_utils import get_external_repo_dir
-
-        external_root = Path(get_external_repo_dir("YPhotoSharing"))
-        external_root_str = str(external_root)
-        if external_root.exists() and external_root_str not in sys.path:
-            sys.path.insert(0, external_root_str)
-
-        from YPhotoSharing.YServer.classes.models import Base as PhotoBase
-
-        PhotoBase.metadata.create_all(bind=engine)
-        if uri:
-            ensure_experiment_schema_for_uri(uri)
-    except Exception:
-        if uri:
-            ensure_experiment_schema_for_uri(uri)
-
-
-def _im_participant(experiment: Exps, user_id, username):
-    """What stands for a participant of an IM experiment: its id is the human account id of the runtime.
-
-    Nothing is read from or written to the experiment database, so assigning a user to an IM experiment (from the
-    users page, in bulk, by Training Modules or at login) needs no provisioning. ``None`` when the user is unknown.
-    """
-    from types import SimpleNamespace
-
-    from y_web.src.im.human_identity import experiment_uid, human_account_id
-
-    try:
-        account = int(user_id)
-    except (TypeError, ValueError):
-        return None
-    return SimpleNamespace(
-        id=human_account_id(experiment_uid(experiment), account),
-        username=str(username or ""),
-        account_id=account,
-    )
 
 
 def ensure_experiment_user(experiment: Exps, *, account_id=None, **kwargs):
@@ -232,10 +188,13 @@ def ensure_experiment_user(experiment: Exps, *, account_id=None, **kwargs):
     created)`` is emitted; hook errors never affect the result. Other
     arguments are those of :func:`_ensure_experiment_user`.
     """
-    if is_im_experiment(experiment):
-        # IM owns its database and keeps no YWeb participant row (no ``user_mgmt``): the participant is the
-        # runtime's human account, derived from the experiment and the user, registered when the person first acts
-        user = _im_participant(
+    from y_web.platforms import registry
+
+    provider = registry.resolve(experiment)
+    if provider.has_participant_standin:
+        # the runtime owns its database and keeps no YWeb participant row (no ``user_mgmt``): the participant is its
+        # own account, derived from the experiment and the user, registered when the person first acts
+        user = provider.participant_without_row(
             experiment, kwargs.get("user_id"), kwargs.get("username")
         )
         if account_id is not None and user is not None:
@@ -297,7 +256,7 @@ def _required_unmapped_columns(engine: Engine) -> Dict[str, object]:
         if col.get("default") is not None or col.get("autoincrement") is True:
             continue
         if col["name"] in allowed:
-            # a CHECK ... IN (...) column (Dating ``status``): the first listed value is the initial one ("active")
+            # a CHECK ... IN (...) column (a ``status`` column, say): the first listed value is the initial one ("active")
             extra[col["name"]] = allowed[col["name"]]
             continue
         kind = str(col.get("type", "")).upper()
@@ -324,6 +283,26 @@ def _insert_user_with_extra_columns(
     values.update(extra)
     with engine.begin() as connection:
         connection.execute(table.insert().values(**values))
+
+
+def _adopt_default_recsys(db_session, user, recsys_type, frecsys_type) -> None:
+    """A participant who already has a profile (the copy of an experiment carries its author's) and never chose a
+    recommender (``default``) follows the recommenders the experiment sets for its participants, as a new one would.
+    """
+    changed = False
+    for column, wanted in (
+        ("recsys_type", recsys_type),
+        ("frecsys_type", frecsys_type),
+    ):
+        if (
+            wanted not in (None, "", "default")
+            and (getattr(user, column, None) or "default") == "default"
+        ):
+            setattr(user, column, wanted)
+            changed = True
+    if changed:
+        db_session.commit()
+        db_session.refresh(user)
 
 
 def _ensure_experiment_user(
@@ -357,18 +336,20 @@ def _ensure_experiment_user(
     if db_session is None or engine is None:
         return None, False
 
+    from y_web.platforms import registry
+
     try:
         selected_user_id = ""
+        view_keys = registry.resolve(experiment).admin_view_session_keys
         if (
-            str(getattr(experiment, "platform_type", "") or "").strip().lower()
-            == "photo_sharing"
+            view_keys
             and str(getattr(current_user, "role", "") or "").strip().lower() == "admin"
         ):
-            selected_user_id = str(
-                session.get("photo_view_user_id")
-                or session.get("photo_switch_user_id")
-                or ""
-            ).strip()
+            selected_user_id = ""
+            for key in view_keys:
+                selected_user_id = str(session.get(key) or "").strip()
+                if selected_user_id:
+                    break
 
         if selected_user_id:
             selected_user = (
@@ -376,12 +357,21 @@ def _ensure_experiment_user(
             )
             if selected_user is not None:
                 user = selected_user
+                _adopt_default_recsys(db_session, user, recsys_type, frecsys_type)
                 return user, False
 
         user = db_session.query(User_mgmt).filter_by(username=username).first()
         if user is not None:
+            _adopt_default_recsys(db_session, user, recsys_type, frecsys_type)
             return user, False
 
+        if (
+            user_id is not None
+            and db_session.query(User_mgmt.id).filter_by(id=user_id).first() is not None
+        ):
+            # the id of the account is already another person's in this experiment (an agent of its population, or a
+            # participant of another account): take the next free one, nothing depends on the two being equal
+            user_id = None
         new_user = User_mgmt(
             id=user_id,
             email=email,
@@ -400,7 +390,7 @@ def _ensure_experiment_user(
         )
         extra = _required_unmapped_columns(engine)
         if extra:
-            # a runtime that owns the table (Dating) has NOT NULL columns the YWeb model does not know: insert the
+            # a runtime that owns the table (a platform's own) has NOT NULL columns the YWeb model does not know: insert the
             # row with them, taking the defaults of the model for everything else
             _insert_user_with_extra_columns(engine, new_user, extra)
             db_session.expire_all()

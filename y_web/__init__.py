@@ -23,12 +23,24 @@ from flask_login import LoginManager
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import select
 
+from y_web import legacy_names as _legacy_names
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 
 db = SQLAlchemy()
 login_manager = LoginManager()
 login_manager.login_view = "auth.login"
+
+
+def background_workers_allowed(app):
+    """Whether the application may start its periodic background threads (HPC log sync).
+
+    They are not started when the app is built for tests (``TESTING``, or any run under pytest): the test fixtures
+    wipe and rebuild the database while such a thread would still be reading it, which only produced errors in the
+    logs ("no such table", deleted settings). Nothing changes outside tests.
+    """
+    return not app.config.get("TESTING") and "PYTEST_CURRENT_TEST" not in os.environ
 
 
 def cleanup_db_jupyter_with_new_app():
@@ -119,10 +131,8 @@ def cleanup_db_jupyter_with_new_app():
 
 def _is_simulation_subprocess():
     """Return True when running in a spawned simulation subprocess."""
-    return (
-        os.environ.get("Y_CLIENT_SUBPROCESS") == "1"
-        or os.environ.get("Y_SERVER_SUBPROCESS") == "1"
-        or os.environ.get("Y_SOCIAL_SUBPROCESS") == "1"
+    return os.environ.get("Y_SOCIAL_SUBPROCESS") == "1" or any(
+        os.environ.get(flag) == "1" for flag in _legacy_names.SUBPROCESS_FLAGS
     )
 
 
@@ -387,9 +397,29 @@ def create_app(db_type="sqlite", desktop_mode=False, config_class=None):
     app.jinja_env.globals["ws_origin"] = _ws_origin
     app.jinja_env.globals["ws_copies"] = _ws_copies
 
+    # the platforms of installed repositories add their views to the blueprints of the core, so they are found
+    # first; their templates, static files and own blueprints follow the registration
+    from y_web.platforms.discovery import discover_platforms
+    from y_web.platforms.extension import install_platform_extensions
+
+    for repo_key, problems in discover_platforms().items():
+        for problem in problems:
+            app.logger.warning("[platform repository %s] %s", repo_key, problem)
+
     from y_web.routes import register_blueprints
 
     register_blueprints(app)
+
+    install_platform_extensions(app)
+
+    # the recommenders the platforms declare join the catalogue the selectors list
+    try:
+        from y_web.platforms.recsys_catalog import ensure_catalog
+
+        with app.app_context():
+            ensure_catalog()
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("[platform recommenders] %s", exc)
 
     from y_web.src.system.avatars_store import ensure_avatars, register_avatar_route
 
@@ -483,6 +513,10 @@ def create_app(db_type="sqlite", desktop_mode=False, config_class=None):
 
     run_backend_plugin_schema_migrations(app)
 
+    from y_web.platforms.discovery import run_platform_schema_migrations
+
+    run_platform_schema_migrations(app)
+
     # Log service start event
     try:
         from y_web.src.telemetry import Telemetry
@@ -493,13 +527,14 @@ def create_app(db_type="sqlite", desktop_mode=False, config_class=None):
         print(f"Failed to log start event: {e}")
 
     # Start the log sync scheduler for automatic periodic log reading
-    try:
-        from y_web.src.hpc.log_sync_scheduler import init_log_sync_scheduler
+    if background_workers_allowed(app):
+        try:
+            from y_web.src.hpc.log_sync_scheduler import init_log_sync_scheduler
 
-        init_log_sync_scheduler(app)
-        print("✓ Log sync scheduler started")
-    except Exception as e:
-        print(f"Failed to start log sync scheduler: {e}")
+            init_log_sync_scheduler(app)
+            print("✓ Log sync scheduler started")
+        except Exception as e:
+            print(f"Failed to start log sync scheduler: {e}")
 
     # Start the experiment schedule monitor for automatic group advancement
     try:

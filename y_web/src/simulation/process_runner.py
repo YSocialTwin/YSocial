@@ -2,12 +2,11 @@
 """
 Process runner module for YSocial simulation.
 
-Merged from y_web/utils/y_server_process_runner.py and
-y_web/utils/y_client_process_runner.py.
+Merged from the former server and client process runners of ``y_web/utils``.
 
 Entry points:
-  run_server_main() — start a YServer subprocess (formerly main() in y_server_process_runner)
-  run_client_main() — start a YClient subprocess (formerly main() in y_client_process_runner)
+  run_server_main() — start a server subprocess (formerly main() of the server process runner)
+  run_client_main() — start a client subprocess (formerly main() of the client process runner)
 
 Both legacy modules are kept as thin shims for backward compatibility.
 """
@@ -37,29 +36,35 @@ def run_server_main():
     parser.add_argument(
         "--platform",
         required=True,
-        choices=["microblogging", "forum"],
-        help="Platform type (microblogging or forum)",
+        help="Platform type of the experiment",
+    )
+    parser.add_argument(
+        "--server-repo",
+        default="",
+        help="Folder of the repository that provides the server (default: declared by the platform)",
     )
 
     args = parser.parse_args()
 
     # Determine the correct server module based on platform
-    if args.platform == "microblogging":
-        # Add YServer to sys.path for imports
-        from y_web.src.system.path_utils import get_base_path, resolve_external_repo
+    from y_web.platforms import registry
+    from y_web.platforms.base import STANDARD
 
-        base_path = get_base_path()
-        yserver_path = resolve_external_repo(base_path, "YServer")
-        sys.path.insert(0, yserver_path)
-    elif args.platform == "forum":
-        # Add YServerReddit to sys.path for imports
-        from y_web.src.system.path_utils import get_base_path, resolve_external_repo
-
-        base_path = get_base_path()
-        yserver_path = resolve_external_repo(base_path, "YServerReddit")
-        sys.path.insert(0, yserver_path)
-    else:
+    provider = registry.get(args.platform, STANDARD)
+    server_app_module = (
+        provider.standard_runtime.server_app_module
+        if provider is not None and provider.standard_runtime is not None
+        else ""
+    )
+    server_repo = args.server_repo
+    if not server_repo:
+        server_repo = provider.server_label if provider else ""
+    if not server_repo:
         raise NotImplementedError(f"Unsupported platform {args.platform}")
+    # Add the server repository to sys.path for imports
+    from y_web.src.system.path_utils import get_base_path, resolve_external_repo
+
+    sys.path.insert(0, resolve_external_repo(get_base_path(), server_repo))
 
     # Load configuration
     config = json.load(open(args.config, "r", encoding="utf-8"))
@@ -80,8 +85,10 @@ def run_server_main():
         pass
 
     # Import and start the server
-    print(f"Starting YServer for {args.platform}...", config)
-    from y_server import app
+    print(f"Starting the server for {args.platform}...", config)
+    import importlib
+
+    app = importlib.import_module(server_app_module).app
 
     debug = False
     app.config["perspective_api"] = config["perspective_api"]
@@ -104,6 +111,7 @@ It's designed to be called by start_client using subprocess.Popen.
 """
 
 import argparse
+import importlib
 import json
 import math
 import os
@@ -114,6 +122,8 @@ import sys
 import traceback
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+from y_web.platforms import registry
+from y_web.platforms.base import STANDARD
 from y_web.src.simulation import federation_hooks
 from y_web.src.simulation.agent_sampler import (
     archetype_of,
@@ -128,7 +138,7 @@ from y_web.src.simulation.agent_sampler import (
 def _sync_experiment_stress_reward_into_client_config(
     client_config: dict, server_config: dict, platform_type: str
 ) -> tuple[dict, bool]:
-    if platform_type not in {"microblogging", "forum", "hpc"}:
+    if not registry.syncs_stress_reward(platform_type):
         return client_config, False
     if not isinstance(client_config, dict) or not isinstance(server_config, dict):
         return client_config, False
@@ -177,11 +187,10 @@ def _resolve_client_package_dir(base_path, platform_type):
     """Resolve the external client package directory for a platform."""
     from y_web.src.system.path_utils import resolve_external_repo
 
-    if platform_type == "microblogging":
-        return resolve_external_repo(base_path, "YClient")
-    if platform_type == "forum":
-        return resolve_external_repo(base_path, "YClientReddit")
-    raise NotImplementedError(f"Unsupported platform {platform_type}")
+    runtime = registry.resolve(platform_type, STANDARD).standard_runtime
+    if runtime is None:
+        raise NotImplementedError(f"Unsupported platform {platform_type}")
+    return resolve_external_repo(base_path, runtime.client_repo)
 
 
 def _candidate_memory_package_dirs(base_path, client_package_dir):
@@ -201,6 +210,11 @@ def _candidate_memory_package_dirs(base_path, client_package_dir):
         if norm not in seen:
             seen.append(norm)
     return seen
+
+
+def _has_activity_profiles(platform_type) -> bool:
+    runtime = registry.resolve(platform_type, STANDARD).standard_runtime
+    return bool(runtime and runtime.activity_profiles)
 
 
 def _repair_legacy_agent_file(agent_file_path, platform_type):
@@ -228,7 +242,7 @@ def _repair_legacy_agent_file(agent_file_path, platform_type):
             "profession": None,
             "archetype": None,
         }
-        if platform_type == "microblogging":
+        if _has_activity_profiles(platform_type):
             defaults["activity_profile"] = default_activity_profile
 
         for key, default_value in defaults.items():
@@ -379,7 +393,7 @@ def start_client_process(exp, cli, population, resume=True, db_type="sqlite"):
         # Get writable path for experiment data (where experiments are stored)
         writable_base = get_writable_path()
 
-        # Add platform-specific external client modules ahead of any other y_client package.
+        # Add platform-specific external client modules ahead of any other client package.
         client_package_dir = _resolve_client_package_dir(base_path, exp.platform_type)
         if client_package_dir in sys.path:
             sys.path.remove(client_package_dir)
@@ -389,7 +403,12 @@ def start_client_process(exp, cli, population, resume=True, db_type="sqlite"):
         ):
             if os.path.isdir(memory_src) and memory_src not in sys.path:
                 sys.path.insert(0, memory_src)
-        from y_client.clients import YClientWeb
+        client_runtime = registry.resolve(exp).standard_runtime
+        client_module, _, client_class_name = (
+            client_runtime.client_class_path.partition(":")
+        )
+        client_cls = getattr(importlib.import_module(client_module), client_class_name)
+        federation_hooks.use_federation_module(client_runtime.client_federation_module)
 
         # Base directory for experiment data (writable location)
         BASE_DIR = os.path.join(writable_base, "y_web")
@@ -579,7 +598,8 @@ def start_client_process(exp, cli, population, resume=True, db_type="sqlite"):
             "data_base_path": data_base_path,
             "first_run": first_run,
         }
-        if exp.platform_type == "forum":
+        runtime = registry.resolve(exp).standard_runtime
+        if runtime is not None and runtime.client_takes_log_file:
             client_kwargs["log_file"] = log_file
 
         # Repair missing network_type for experiments created before the matrix-copy
@@ -619,10 +639,10 @@ def start_client_process(exp, cli, population, resume=True, db_type="sqlite"):
         if first_run and cli.network_type:
             path = f"{cli.name}_network.csv"
             client_kwargs["network"] = path
-            cl = YClientWeb(**client_kwargs)
+            cl = client_cls(**client_kwargs)
             print(f"First run (with network)", file=sys.stderr)
         else:
-            cl = YClientWeb(**client_kwargs)
+            cl = client_cls(**client_kwargs)
             if first_run:
                 print(f"First run (without network)", file=sys.stderr)
             else:
@@ -680,12 +700,10 @@ def run_simulation(cl, cli_id, agent_file, exp, population, db_type):
 
     base_path = get_base_path()
     FakeAgent = None
-    if exp.platform_type == "microblogging":
-        sys.path.append(resolve_external_repo(base_path, "YClient"))
-        from y_client.classes import FakeAgent
-    elif exp.platform_type == "forum":
-        sys.path.append(resolve_external_repo(base_path, "YClientReddit"))
-        from y_client.classes.fake_base_agent import FakeAgent
+    runtime = registry.resolve(exp).standard_runtime
+    if runtime is not None:
+        sys.path.append(resolve_external_repo(base_path, runtime.client_repo))
+        FakeAgent = importlib.import_module(runtime.fake_agent_module).FakeAgent
 
     # Create app only to get DB URI, but don't push its context
     app2 = create_app(db_type)
@@ -739,7 +757,7 @@ def run_simulation(cl, cli_id, agent_file, exp, population, db_type):
             # get active pages at this hour
             active_pages = hour_to_page[h]
 
-            if platform_type == "microblogging":
+            if _has_activity_profiles(platform_type):
                 # pages post all the time their activity profile is active
                 for page in active_pages:
                     page.select_action(

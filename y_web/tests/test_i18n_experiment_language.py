@@ -3,6 +3,8 @@
 import pytest
 
 import y_web.i18n as i18n
+from y_web.tests import _platform_alias
+from y_web.tests._platform_repos import platform_template, template_file
 from y_web.tests.test_frontend_settings_generic_suite_panel import (  # noqa: F401  (fixtures + helpers)
     _login,
     _make_admin_login_user,
@@ -44,7 +46,23 @@ def test_language_defaults_to_unset_and_fixed(suites_app, logged):
     assert _resolve(suites_app, exp) == (None, False)
 
 
-@pytest.mark.parametrize("platform", ["microblogging", "forum", "photo_sharing"])
+needs_forum_repository = pytest.mark.skipif(
+    not (
+        _platform_alias.installed(_platform_alias.FORUM)
+        or _platform_alias.installed(_platform_alias.FORUM_HPC)
+    ),
+    reason="neither YServerReddit nor YForum is installed",
+)
+
+
+@pytest.mark.parametrize(
+    "platform",
+    [
+        "microblogging",
+        pytest.param("forum", marks=needs_forum_repository),
+        "photo_sharing",
+    ],
+)
 def test_saved_language_reaches_the_resolver(suites_app, logged, platform):
     exp = _exp(suites_app, platform, f"lang-{platform}")
     _save(logged, exp, language="it", language_switch_allowed=True)
@@ -53,6 +71,7 @@ def test_saved_language_reaches_the_resolver(suites_app, logged, platform):
     assert _resolve(suites_app, exp) == ("it", False)
 
 
+@needs_forum_repository
 def test_unsupported_language_is_discarded(suites_app, logged):
     exp = _exp(suites_app, "forum", "lang-bad")
     _save(logged, exp, language="xx")
@@ -100,7 +119,12 @@ def test_user_generated_text_never_goes_through_the_catalogs():
     )
     offenders = []
     for folder in SIM_DIRS:
-        for path in (ROOT / "y_web" / "templates" / folder).rglob("*.html"):
+        folders = [ROOT / "y_web" / "templates" / folder]
+        if folder == "forum":  # the forum pages live in their repository
+            folders.append(
+                ROOT / "external" / "YForum" / "ysocial_platform" / "templates" / folder
+            )
+        for path in (p for f in folders for p in f.rglob("*.html")):
             for field in pattern.findall(path.read_text(encoding="utf-8")):
                 if field not in LABEL_FIELDS:
                     offenders.append((path.name, field))
@@ -147,8 +171,8 @@ def test_simulation_pages_load_the_simulation_catalog():
         "photo/base.html",
         "login/scene_base.html",
     ):
-        assert 'data-domains="simulation"' in (
-            ROOT / "y_web" / "templates" / page
+        assert 'data-domains="simulation"' in template_file(
+            ROOT / "y_web" / "templates", page
         ).read_text(encoding="utf-8")
 
 
@@ -200,9 +224,9 @@ def test_participant_language_selector_follows_the_experiment_switch():
 
 
 def test_forum_profile_view_has_no_language_selector():
-    assert "profile_language_field" not in (
-        ROOT / "y_web" / "templates" / "forum" / "profile.html"
-    ).read_text(encoding="utf-8")
+    assert "profile_language_field" not in platform_template(
+        "YForum", "forum/profile.html"
+    )
 
 
 def test_language_is_chosen_in_the_profile_not_in_the_feed_header():
@@ -210,16 +234,16 @@ def test_language_is_chosen_in_the_profile_not_in_the_feed_header():
     from flask import Blueprint, Flask, render_template
 
     for name in ("microblogging/header.html", "forum/header.html", "photo/base.html"):
-        assert "language_switcher" not in (
-            ROOT / "y_web" / "templates" / name
+        assert "language_switcher" not in template_file(
+            ROOT / "y_web" / "templates", name
         ).read_text(encoding="utf-8")
     for name in (
         "microblogging/edit_profile.html",
         "photo/base.html",
         "forum/edit_profile.html",
     ):
-        assert "shared/profile_language_field.html" in (
-            ROOT / "y_web" / "templates" / name
+        assert "shared/profile_language_field.html" in template_file(
+            ROOT / "y_web" / "templates", name
         ).read_text(encoding="utf-8")
 
     app = Flask("y_web")

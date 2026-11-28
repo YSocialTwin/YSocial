@@ -5,7 +5,7 @@ The steps behind the toggle live here so that the experiments page and the World
 frontends of its members) share one implementation:
 
 * :func:`activate_experiment` sets ``status = 1``, registers the experiment database, gives the administrator a
-  ``User_Experiment`` row and a participant of the experiment (Instant messaging and dating own their database: they only
+  ``User_Experiment`` row and a participant of the experiment (some platforms own their database: they only
   get the ``User_Experiment`` row);
 * :func:`deactivate_experiment` sets ``status = 0``.
 
@@ -89,9 +89,8 @@ def activate_experiment(
     An experiment that is already active is left as it is. When the participant cannot be prepared the result is a
     failure; the status stays 1 as the admin page always did, unless ``rollback_on_failure`` asks to restore 0.
     """
-    from y_web.src.dating import is_dating_experiment
+    from y_web.platforms import registry
     from y_web.src.experiment.helpers import ensure_experiment_user
-    from y_web.src.im import is_im_experiment
 
     if exp.status == 1:
         return ActivationResult("already_active", "", changed=False)
@@ -106,14 +105,15 @@ def activate_experiment(
     done = ActivationResult(
         "activated", _("Experiment '%(exp_name)s' activated.", exp_name=exp.exp_name)
     )
-    if is_im_experiment(exp) or is_dating_experiment(exp):
-        # IM and dating own their database and have no YWeb participant row: nothing to bind or provision here
+    provider = registry.resolve(exp)
+    if provider.owns_database or provider.has_participant_standin:
+        # these runtimes own their database and have no YWeb participant row: nothing to bind or provision here
         _ensure_user_experiment(admin_user_id, exp_id)
         return done
 
     register_experiment_database(current_app, exp_id, exp.db_name)
 
-    if exp.platform_type == "photo_sharing":
+    if provider.participant_is_account:
         participant_id = admin_user_id
     elif exp.simulator_type == "HPC":
         participant_id = str(uuid.uuid4())

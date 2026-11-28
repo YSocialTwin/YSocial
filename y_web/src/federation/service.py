@@ -1,7 +1,7 @@
 """World Simulation service (guide F5.2): creation, validation and configuration files of a federation.
 
 A World Simulation groups two to eight stopped experiments that run on one simulated 24-slot clock. Several experiments may
-have the same platform type (two microblogging experiments and a forum, say): every experiment is one *member* with a unique
+have the same platform type (two experiments of one type and one of another, say): every experiment is one *member* with a unique
 member name (see :func:`member_names`) and keeps its platform type in ``platform``. In the interface the feature is always called "World Simulation"; in code and files it is
 "federation" (guide 6, F5).
 
@@ -11,7 +11,7 @@ Rules checked at creation (each one has its own error code):
     remote              no remote experiment
     population          every experiment uses the same, non-empty set of populations
     platform            the platform supports federation
-    simulator_type      forum runs on Standard, photo sharing / instant messaging / dating on HPC, microblogging on either (D-06)
+    simulator_type      each platform runs on the runtimes its traits list (D-06)
     clock               clock mode "simulated" with hourly feed refresh (24 slots a day)
     already_member      the experiment is not a member of another World Simulation
 """
@@ -28,6 +28,8 @@ from pathlib import Path
 from typing import Optional
 
 from y_web import db
+from y_web.platforms.base import STANDARD
+from y_web.src.federation import traits
 from y_web.src.hpc.platforms import find_hpc_platform
 
 MIN_MEMBERS, MAX_MEMBERS = 2, 8
@@ -45,7 +47,7 @@ OPTION_BLOCKS = (
     "provisioning",
     "frontends",
 )
-# Blocks read by YWeb only (not part of federation.json): ``provisioning = {"members": ["microblogging"]}`` lets the agents
+# Blocks read by YWeb only (not part of federation.json): ``provisioning = {"members": [<member>]}`` lets the agents
 # of the other members discover those platforms and get an account there on the fly (INV-19);
 # ``frontends = {"activate_on_start": false}`` switches off the activation of the web interface of the members at start
 # (absent = on). The activation is not undone at stop (y_web.src.federation.frontends).
@@ -56,21 +58,24 @@ CROSSPOST_CONTENT = ("own_content", "news", "images")
 CROSSPOST_CONTENT_ALIASES = {
     "own_posts": "own_content"
 }  # legacy name, accepted and normalised
-# platform_type -> simulator types allowed (D-06); None = decided by supports_federation of the HPC table
-ALLOWED_SIMULATORS = {
-    "microblogging": ("Standard", "HPC"),
-    "forum": ("Standard",),
-    "photo_sharing": ("HPC",),
-    "instant_messaging": ("HPC",),
-    "dating": ("HPC",),
-}
-# Every runtime can create an account on request (``provision_accounts``, contract-tested in each repository) and every client
-# adopts it (``adopt_federated_account``): any platform can be discovered by the agents that meet its cross-posted content.
-PROVISIONABLE = tuple(
-    (platform, simulator)
-    for platform, simulators in ALLOWED_SIMULATORS.items()
-    for simulator in simulators
-)
+
+
+def allowed_simulators() -> dict:
+    """``{platform type: runtimes it can federate on}`` (D-06), declared by the providers of the installed platforms."""
+    return traits.allowed_simulators()
+
+
+def provisionable() -> tuple:
+    """Every runtime can create an account on request (``provision_accounts``, contract-tested in each repository) and every
+    client adopts it (``adopt_federated_account``): any platform can be discovered by the agents that meet its content.
+    """
+    return tuple(
+        (platform, simulator)
+        for platform, simulators in allowed_simulators().items()
+        for simulator in simulators
+    )
+
+
 SERVER_CONFIG_NAMES = ("config_server.json", "server_config.json")
 FEDERATION_FOLDER_NAME = "federations"
 
@@ -108,10 +113,7 @@ def supports_federation(platform_type: str, simulator_type: str) -> bool:
     spec = find_hpc_platform(platform_type)
     if simulator_type == "HPC":
         return bool(spec and spec.supports_federation)
-    return platform_type in (
-        "microblogging",
-        "forum",
-    )  # Standard path: YServer and YServerReddit
+    return STANDARD in allowed_simulators().get(platform_type, ())
 
 
 def validate_members(infos) -> list:
@@ -134,7 +136,7 @@ def validate_members(infos) -> list:
             err("experiment_running", f"'{i.exp_name}' is running: stop it first.")
         if i.is_remote:
             err("remote", f"'{i.exp_name}' is a remote experiment.")
-        allowed = ALLOWED_SIMULATORS.get(i.platform_type)
+        allowed = allowed_simulators().get(i.platform_type)
         if allowed is None:
             err(
                 "platform",
@@ -172,8 +174,8 @@ def member_names(exps) -> dict:
 
     The member name is the key of everything that belongs to a member: identities, ``bindings_<member>.db``, the sections of the
     configuration files, the pairs of ``crosspost.probability`` and the URLs. A platform type that appears once keeps the
-    type as the member name (``microblogging``, ``forum``): a world with one member per type is named exactly as before. A type
-    that appears more than once names every member of that type ``<platform_type>-<experiment id>`` (``microblogging-3``): unique,
+    type as the member name (the member name is the type itself): a world with one member per type is named exactly as before. A type
+    that appears more than once names every member of that type ``<platform_type>-<experiment id>`` (``<type>-3``): unique,
     stable (the experiment id never changes, unlike its name), made of letters, digits, ``_`` and ``-`` only (safe in a file name,
     a form field and a URL) and free of ``:``, ``/`` and ``__`` (used as separators by the coordinator and the forms).
     """
@@ -615,7 +617,7 @@ def provisions(fed, row, exp) -> bool:
     return (row.member in wanted or row.platform_type in wanted) and (
         row.platform_type,
         getattr(exp, "simulator_type", None) or "Standard",
-    ) in PROVISIONABLE
+    ) in provisionable()
 
 
 def write_federation_files(fed) -> None:
@@ -651,20 +653,13 @@ def member_section(fed, row, exp, enabled=True) -> dict:
         "crosspost_mode": str(crosspost.get("mode") or "coordinator_rule"),
     }
     # Topic migration: content that crosses platforms brings its topics and a missing one is created (default on).
-    # Written only under the key each runtime reads: the forum server `topic_migration`, YSimulator `create_topics`;
-    # the other runtimes migrate topics by default and have no switch.
+    # Written only under the key the runtime reads (``topic_migration_key`` of its traits); a runtime without a key
+    # migrates topics by default and has no switch.
     migrate = bool((options.get("topics") or {}).get("migration", True))
-    if row.platform_type == "forum":
-        section["topic_migration"] = migrate
-    elif (
-        row.platform_type == "microblogging"
-        and (getattr(exp, "simulator_type", None) or "Standard") == "HPC"
-    ):
-        section["create_topics"] = migrate
-    elif row.platform_type == "microblogging" and not migrate:
-        section["topic_migration"] = (
-            False  # YServer reads it; absent means on (its default)
-        )
+    found = traits.traits(row.platform_type, getattr(exp, "simulator_type", None))
+    if found is not None and found.topic_migration_key:
+        if found.topic_migration_always or not migrate:
+            section[found.topic_migration_key] = migrate
     # INV-17: the runtime keeps who is who in a file of its own (accounts are reported by username, the coordinator answers)
     section["bindings_file"] = str(folder / f"bindings_{row.member}.db")
     if provisions(fed, row, exp):

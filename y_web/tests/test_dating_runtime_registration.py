@@ -51,13 +51,15 @@ def test_dating_is_one_row_of_the_hpc_platform_table():
 def test_the_other_platform_rows_are_unchanged():
     from y_web.src.hpc.platforms import HPC_PLATFORMS
 
-    assert set(HPC_PLATFORMS) == {
+    # inclusion, not equality: installing another platform (e.g. YCreator) adds a row
+    # and must not break the check on the rows of the platforms that are covered here
+    assert {
         "microblogging",
         "photo_sharing",
         "instant_messaging",
         "dating",
         "forum",
-    }
+    } <= set(HPC_PLATFORMS)
     assert HPC_PLATFORMS["instant_messaging"].validates_config is True
     assert HPC_PLATFORMS["photo_sharing"].prompts_filename == "prompts_ygram.json"
 
@@ -90,7 +92,9 @@ def test_active_dating_experiments_block_runtime_mutation(monkeypatch):
     fake.query = _Query()
     monkeypatch.setattr(er, "Exps", fake)
     assert er._runtime_group_active_experiments("dating") == []
-    assert len(seen["filters"]) == 3  # not remote, platform, running or active
+    assert (
+        len(seen["filters"]) == 2
+    )  # not remote, running or active (the platform is matched per provider)
 
 
 def test_the_builtin_copy_lists_dating():

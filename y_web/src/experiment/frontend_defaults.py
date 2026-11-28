@@ -1,8 +1,11 @@
-"""The one table of per-experiment frontend settings and their defaults.
+"""The per-experiment frontend settings every platform has, and the defaults of all of them.
 
 Both the admin panel (``/admin/frontend_settings``, which validates what it saves against these keys) and the
-participant pages (``routes.social.helpers._load_ui_settings``) read this table, so a key can never exist on one
-side only. Stored values are merged over these defaults at read time; no migration is needed for a new key.
+participant pages (``routes.social.helpers._load_ui_settings``) read the same defaults (``defaults_for``), so a key
+can never exist on one side only. The settings a platform owns (a feed ordering, the parameters of one of its
+recommenders, the pages of an observer) are declared by its provider (``frontend_settings``) and added to these for
+the experiments of that platform. Stored values are merged over the defaults at read time; no migration is needed
+for a new key.
 """
 
 DEFAULT_SETTINGS = {
@@ -13,6 +16,9 @@ DEFAULT_SETTINGS = {
     "interaction_like": True,
     "interaction_dislike": True,
     "interaction_share": True,
+    # A participant's likes / dislikes are seen only by the participant: they leave the counters of everybody else and
+    # the popularity of the post untouched (training modules, where nobody should influence the next participant)
+    "isolate_participant_reactions": False,
     "notifications_menu": True,  # Bell / mentions icon, shown alongside interactions in the admin UI
     # Annotations
     "annotations_enabled": True,
@@ -23,9 +29,9 @@ DEFAULT_SETTINGS = {
     "annotation_agent_type": True,
     "annotation_author_type": True,
     "show_post_time": True,  # show "Day X - HH:00" below each post/comment
-    "show_trending_hashtags": True,  # show the "Trending Hashtags" box (microblogging only)
-    "show_suggested_friends": True,  # show the "Suggested Friends" box (microblogging / photo)
-    "show_recsys_info": False,  # box: the user's content recommender system, explained (microblogging / photo)
+    "show_trending_hashtags": True,  # show the "Trending Hashtags" box (Standard feed only)
+    "show_suggested_friends": True,  # show the "Suggested Friends" box (Standard / photo feeds)
+    "show_recsys_info": False,  # box: the user's content recommender system, explained (Standard / photo feeds)
     # Interface language of the participant pages (decision D4: set per experiment)
     "language": "",  # empty = the default language (English); otherwise a supported code
     "language_switch_allowed": False,  # let participants pick another language (cookie ys_lang_sim)
@@ -38,31 +44,30 @@ DEFAULT_SETTINGS = {
     # Infinite scroll & pagination
     "infinite_scroll_enabled": True,  # enable infinite scroll (False = paginate)
     "posts_per_page": 10,  # posts per page when infinite scroll is disabled
-    # Platform-specific feed defaults (forum / photo sharing)
-    "default_forum_feed_type": "new",  # new | hot | top | most_commented
-    "default_photo_feed_tab": "for_you",  # for_you | follower
-    # FilterBubble (Personalized Feed) recommender parameters
-    "filter_bubble_alpha": 2.0,  # opinion similarity width (Gaussian)
-    "filter_bubble_beta": 0.0,  # recency decay (0 = disabled)
-    "filter_bubble_gamma": 0.0,  # engagement amplification (0 = disabled)
-    "filter_bubble_lr": 0.05,  # EMA learning rate for real-time interest update
-    "filter_bubble_sort": "score",  # ranking mode: score | recency | engagement | hybrid
-    "filter_bubble_wr": 1.0,  # weight for reactions in engagement score
-    "filter_bubble_wc": 1.5,  # weight for comments in engagement score
-    "filter_bubble_ws": 2.0,  # weight for shares in engagement score
-    # Instant messaging (read-only observer pages and, later, participant mode)
-    "im_show_forward_origin": True,  # show "Forwarded from ..." above forwarded messages
-    "im_show_reactions": True,  # show the reaction counters under each message
-    "im_show_member_roles": True,  # show owner/admin badges in member lists
-    "im_default_view": "latest",  # latest | start: where a chat opens
-    "im_allow_time_travel": True,  # let non-staff viewers pick a past round
-    "im_public_observer_enabled": True,  # public chats readable without a participant login
-    "im_participant_mode_enabled": True,  # human participants may take part (phase 9)
-    "im_participant_notice": "",  # text shown once before a participant's first entry (plan 5.8, O-12)
-    "dating_allow_time_travel": True,  # let non-staff viewers pick a past round of a dating experiment
-    "dating_public_observer_enabled": True,  # public profile showcase readable without a login
-    "dating_participant_mode_enabled": True,  # people may take part in a dating experiment that has human participation on
-    "dating_participant_notice": "",  # text shown once before a participant's first entry
-    "dating_poll_seconds": 10,  # interval of the "new rounds" check of the dating pages, clamped to 1-60
-    "im_participant_poll_seconds": 3,  # polling interval of the chat page, clamped to 1-60
+    "show_pagination_buttons": True,  # Previous/Next buttons when infinite scroll is disabled (False = one page only)
 }
+
+
+def declared_settings(platform_type) -> tuple:
+    """The settings the providers of ``platform_type`` declare (the first declaration of a key wins)."""
+    from y_web.platforms import registry
+
+    found = {}
+    for provider in registry.all_providers():
+        if provider.key == platform_type:
+            for setting in provider.frontend_settings:
+                found.setdefault(setting.key, setting)
+    return tuple(found.values())
+
+
+def defaults_for(platform_type=None) -> dict:
+    """Defaults of every setting an experiment of ``platform_type`` has (the common ones when ``None``)."""
+    merged = dict(DEFAULT_SETTINGS)
+    if platform_type:
+        merged.update(
+            {
+                setting.key: setting.default
+                for setting in declared_settings(platform_type)
+            }
+        )
+    return merged

@@ -37,9 +37,9 @@ from flask_login import current_user, login_required, login_user
 
 from y_web import db  # , app
 from y_web.i18n import gettext as _
-from y_web.src.content.avatars import normalize_forum_avatar_mode
+from y_web.platforms import registry
+from y_web.platforms.base import STANDARD, PlatformConfigError, ServerConfigRequest
 from y_web.src.content.cover_images import random_cover_image_url
-from y_web.src.dating import is_dating_experiment
 from y_web.src.experiment.access import (
     get_visible_experiment_query,
     user_can_manage_experiment,
@@ -48,7 +48,6 @@ from y_web.src.experiment.access import (
 from y_web.src.experiment.helpers import ensure_experiment_user
 from y_web.src.external_runtime import runtime_installed_and_visible
 from y_web.src.hpc.population_backup import restore_population_for_hpc_client
-from y_web.src.im import is_im_experiment
 from y_web.src.models import (
     ActivityProfile,
     Admin_users,
@@ -116,9 +115,6 @@ from ._blueprint import (
     _EXP_IDS_MARKER_RE,
     DEFAULT_EXPERIMENT_EMBEDDING_SETTINGS,
     DEFAULT_FEED_LIMITS,
-    DEFAULT_FORUM_AVATAR_SETTINGS,
-    DEFAULT_FORUM_EMBEDDING_SETTINGS,
-    FORUM_FEED_REQUEST_HEADERS,
     MAX_HPC_PER_GROUP,
     OPINION_CACHE_EXPIRY_MINUTES,
     _schedule_check_lock,
@@ -156,31 +152,19 @@ def _external_repo_availability():
         except Exception:
             return False
 
-    microblogging = _installed("microblogging_server") and _installed(
-        "microblogging_client"
-    )
-    hpc = _installed("hpc_simulator")
-    forum = _installed("forum_server") and _installed("forum_client")
-    # YForum, the Ray runtime of the forum (HPC): a local check, like the launcher's own
-    try:
-        from y_web.src.forum import forum_hpc_installed
-
-        forum_hpc = forum_hpc_installed()
-    except Exception:
-        forum_hpc = False
-    photo_sharing = _installed("photo_sharing")
-    instant_messaging = _installed("instant_messaging")
-    dating = _installed("dating")
-
-    return {
-        "microblogging": microblogging,
-        "hpc": hpc,
-        "forum": forum,
-        "forum_hpc": forum_hpc,
-        "photo_sharing": photo_sharing,
-        "instant_messaging": instant_messaging,
-        "dating": dating,
-    }
+    availability = {}
+    for provider in registry.all_providers():
+        if provider.runtime_keys:
+            availability[provider.availability_key or provider.key] = all(
+                _installed(key) for key in provider.runtime_keys
+            )
+    # runtimes a platform checks on disk, like the launcher's own check
+    for provider in registry.all_providers():
+        try:
+            availability.update(provider.extra_runtime_availability())
+        except Exception:
+            pass
+    return availability
 
 
 from sqlalchemy import select
@@ -322,6 +306,7 @@ def settings():
         matrix_experiments=matrix_experiments,
         active_experiments=active_experiments,
         repo_availability=repo_availability,
+        platform_menu=registry.creation_menu(repo_availability),
     )
 
 
@@ -682,12 +667,9 @@ def join_experiment(exp_id):
             flash(_("You are not allowed to access this experiment."), "error")
             return redirect("/admin/experiments")
 
-    if is_im_experiment(exp):
-        # IM has no per-user feed row: the observer opens on the chat list (plan, 6.3)
-        return redirect(f"/{exp.idexp}/im")
-    if is_dating_experiment(exp):
-        # the observer (S6) is the only way in: dating has no per-user feed row either
-        return redirect(f"/{exp.idexp}/dating")
+    observer_url = registry.resolve(exp).observer_url(exp.idexp)
+    if observer_url:
+        return redirect(observer_url)
 
     user_id = current_user.id
     user_email = str(getattr(current_user, "email", "") or "")
@@ -718,15 +700,11 @@ def join_experiment(exp_id):
     user_id = user_record.id
 
     # Route to the appropriate feed based on platform type
-    if exp.platform_type == "microblogging":
-        return redirect(f"/{exp_id}/feed/{user_id}/feed/rf/1")
-    elif exp.platform_type == "forum":
-        return redirect(f"/{exp_id}/rfeed/{user_id}/feed/rf/1")
-    elif exp.platform_type == "photo_sharing":
-        return redirect(f"/{exp_id}/photo/feed/all/feed/rf/1")
-    else:
-        flash(_("Unknown platform type for this experiment."))
-        return redirect("/admin/experiments")
+    entry_url = registry.resolve(exp).entry_url(exp_id, user_id)
+    if entry_url:
+        return redirect(entry_url)
+    flash(_("Unknown platform type for this experiment."))
+    return redirect("/admin/experiments")
 
 
 @experiments.route("/admin/select_experiment/<int:exp_id>")
@@ -780,229 +758,6 @@ def change_active_experiment(exp_id):
         login_user(admin_user, remember=True, force=True)
 
     return redirect("/admin/dashboard")
-
-
-def _import_im_upload(exp_dir, uid, exp_name_override, exp_group):
-    """Register an uploaded instant messaging experiment (plan, 5.6): validated, never given the YSocial schema.
-
-    Only the experiment is registered; clients and populations are created again from the admin pages.
-    """
-    from y_web.src.im.clone import clear_im_run_artifacts, rewrite_server_config
-    from y_web.src.im.validation import ImValidationError, validate_im_folder
-    from y_web.src.system.path_utils import get_writable_path
-
-    def refuse(message):
-        shutil.rmtree(exp_dir, ignore_errors=True)
-        flash(message)
-        return redirect(request.referrer or url_for("admin.dashboard"))
-
-    if current_app.config["SQLALCHEMY_DATABASE_URI"].startswith("postgresql"):
-        return refuse(
-            _("Instant messaging experiments are not supported with PostgreSQL.")
-        )
-    try:
-        with open(
-            os.path.join(exp_dir, "server_config.json"), "r", encoding="utf-8"
-        ) as handle:
-            config = json.load(handle)
-    except (OSError, ValueError):
-        return refuse(
-            _(
-                "The uploaded instant messaging experiment has no readable server configuration."
-            )
-        )
-
-    name = exp_name_override or str(config.get("experiment_name") or "").strip()
-    if not name:
-        return refuse(_("The uploaded experiment has no name. Please provide one."))
-    if db.session.scalars(select(Exps).filter_by(exp_name=name)).first():
-        return refuse(
-            _(
-                "The experiment already exists. Please check the experiment name and try again."
-            )
-        )
-    suggested_port = get_suggested_port()
-    if not suggested_port:
-        return refuse(
-            _(
-                "Error: No available port found in range 5000-6000. Cannot upload experiment."
-            )
-        )
-
-    # an uploaded run is imported as inputs only: a database or state from another installation is dropped
-    clear_im_run_artifacts(exp_dir)
-    try:
-        validate_im_folder(exp_dir)
-        for item in sorted(os.listdir(exp_dir)):
-            if (
-                item.startswith("client_")
-                and item.endswith(".json")
-                and ".state." not in item
-            ):
-                validate_im_folder(exp_dir, client_config=item)
-    except ImValidationError as exc:
-        return refuse(
-            _(
-                "The uploaded instant messaging experiment is not valid: %(errors)s",
-                errors="; ".join(exc.messages),
-            )
-        )
-    except (
-        Exception
-    ) as exc:  # yim-validate unavailable: do not register what cannot be checked
-        current_app.logger.warning("yim-validate could not run for an upload: %s", exc)
-        return refuse(
-            _("The uploaded instant messaging experiment could not be validated.")
-        )
-
-    folder = os.path.join(get_writable_path(), "y_web", "experiments", uid)
-    rewrite_server_config(
-        exp_dir, name, os.path.join(folder, "database_server.db"), folder + os.sep
-    )
-    config_path = os.path.join(exp_dir, "server_config.json")
-    with open(config_path, "r", encoding="utf-8") as handle:
-        config = json.load(handle)
-    config.setdefault("server", {})["port"] = suggested_port
-    with open(config_path, "w", encoding="utf-8") as handle:
-        json.dump(config, handle, indent=2)
-    prompt_language = None
-    try:
-        with open(
-            os.path.join(exp_dir, "prompt_language.json"), "r", encoding="utf-8"
-        ) as handle:
-            prompt_language = json.load(handle).get("prompt_language")
-    except (OSError, ValueError, AttributeError):
-        pass
-
-    exp = Exps(
-        exp_name=name,
-        db_name=f"experiments{os.sep}{uid}{os.sep}database_server.db",
-        prompt_language=prompt_packs.resolve(prompt_language),
-        owner=current_user.username,
-        exp_descr="",
-        status=0,
-        running=0,
-        port=suggested_port,
-        server=(config.get("server") or {}).get("host", "127.0.0.1"),
-        platform_type="instant_messaging",
-        llm_agents_enabled=1,
-        simulator_type="HPC",
-        exp_group=exp_group,
-    )
-    db.session.add(exp)
-    db.session.commit()
-    db.session.add(
-        Jupyter_instances(port=-1, notebook_dir="", exp_id=exp.idexp, status="stopped")
-    )
-    db.session.commit()
-    flash(
-        _(
-            "Instant messaging experiment imported. Create its clients from the experiment page."
-        )
-    )
-    return redirect(request.referrer or url_for("admin.dashboard"))
-
-
-def _import_dating_upload(exp_dir, uid, exp_name_override, exp_group):
-    """Register an uploaded dating experiment: validated, never given the YSocial schema.
-
-    Inputs only (a database or lock from another installation is dropped). The client files are checked
-    one by one; clients and populations are created again from the admin pages.
-    """
-    from y_web.src.dating import DATING_PLATFORM
-    from y_web.src.dating.clone import clear_dating_run_artifacts, rewrite_server_config
-    from y_web.src.dating.validation import (
-        DatingValidationError,
-        validate_dating_folder,
-    )
-    from y_web.src.system.path_utils import get_writable_path
-
-    def refuse(message):
-        shutil.rmtree(exp_dir, ignore_errors=True)
-        flash(message)
-        return redirect(request.referrer or url_for("admin.dashboard"))
-
-    if current_app.config["SQLALCHEMY_DATABASE_URI"].startswith("postgresql"):
-        return refuse(_("Dating experiments are not supported with PostgreSQL."))
-    try:
-        with open(
-            os.path.join(exp_dir, "server_config.json"), "r", encoding="utf-8"
-        ) as handle:
-            config = json.load(handle)
-    except (OSError, ValueError):
-        return refuse(
-            _("The uploaded dating experiment has no readable server configuration.")
-        )
-
-    name = exp_name_override or str(config.get("experiment_name") or "").strip()
-    if not name:
-        return refuse(_("The uploaded experiment has no name. Please provide one."))
-    if db.session.scalars(select(Exps).filter_by(exp_name=name)).first():
-        return refuse(
-            _(
-                "The experiment already exists. Please check the experiment name and try again."
-            )
-        )
-    suggested_port = get_suggested_port()
-    if not suggested_port:
-        return refuse(
-            _(
-                "Error: No available port found in range 5000-6000. Cannot upload experiment."
-            )
-        )
-
-    clear_dating_run_artifacts(exp_dir)
-    try:
-        validate_dating_folder(exp_dir)
-        for item in sorted(os.listdir(exp_dir)):
-            if item.startswith("client_") and item.endswith(".json"):
-                validate_dating_folder(exp_dir, client_config=item)
-    except DatingValidationError as exc:
-        return refuse(
-            _(
-                "The uploaded dating experiment is not valid: %(errors)s",
-                errors="; ".join(exc.messages),
-            )
-        )
-    except (
-        Exception
-    ) as exc:  # validator unavailable: do not register what cannot be checked
-        current_app.logger.warning(
-            "dating validator could not run for an upload: %s", exc
-        )
-        return refuse(_("The uploaded dating experiment could not be validated."))
-
-    folder = os.path.join(get_writable_path(), "y_web", "experiments", uid)
-    rewrite_server_config(
-        exp_dir, name, os.path.join(folder, "database_server.db"), folder + os.sep
-    )
-    exp = Exps(
-        exp_name=name,
-        db_name=f"experiments{os.sep}{uid}{os.sep}database_server.db",
-        prompt_language=prompt_packs.resolve(None),
-        owner=current_user.username,
-        exp_descr="",
-        status=0,
-        running=0,
-        port=suggested_port,
-        server="127.0.0.1",
-        platform_type=DATING_PLATFORM,
-        llm_agents_enabled=1,
-        simulator_type="HPC",
-        exp_group=exp_group,
-    )
-    db.session.add(exp)
-    db.session.commit()
-    db.session.add(
-        Jupyter_instances(port=-1, notebook_dir="", exp_id=exp.idexp, status="stopped")
-    )
-    db.session.commit()
-    flash(
-        _(
-            "Dating experiment imported. Create its populations and clients from the experiment page."
-        )
-    )
-    return redirect(request.referrer or url_for("admin.dashboard"))
 
 
 @experiments.route("/admin/upload_experiment", methods=["POST"])
@@ -1059,15 +814,11 @@ def upload_experiment():
                     shutil.rmtree(subdir, ignore_errors=True)
                     break
 
-    from y_web.src.im.clone import is_im_folder
-
-    if is_im_folder(exp_dir):
-        return _import_im_upload(exp_dir, uid, exp_name_override, exp_group)
-
-    from y_web.src.dating.clone import is_dating_folder
-
-    if is_dating_folder(exp_dir):
-        return _import_dating_upload(exp_dir, uid, exp_name_override, exp_group)
+    for provider in registry.providers():
+        if provider.owns_uploaded_folder(exp_dir):
+            return provider.import_uploaded_experiment(
+                exp_dir, uid, exp_name_override, exp_group
+            )
 
     # Determine database type
     db_type = "sqlite"
@@ -1366,7 +1117,9 @@ def upload_experiment():
             status=0,
             port=suggested_port,
             server=experiment_config.get("host", "127.0.0.1"),
-            platform_type=experiment_config.get("platform_type", "microblogging"),
+            platform_type=experiment_config.get(
+                "platform_type", registry.default_key()
+            ),
             llm_agents_enabled=llm_agents_enabled,
             simulator_type="HPC" if is_hpc_experiment else "Standard",
             exp_group=exp_group,
@@ -1965,11 +1718,7 @@ def generate_standard_config(
         "port": port,
         "debug": "False",
         "reset_db": "False",
-        "modules": (
-            ["news", "voting", "image", "image_post"]
-            if platform_type == "forum"
-            else ["news", "voting", "image"]
-        ),
+        "modules": list(registry.resolve(platform_type, STANDARD).server_modules),
         "perspective_api": (
             perspective_api if perspective_api and len(perspective_api) > 0 else None
         ),
@@ -2029,7 +1778,7 @@ def generate_hpc_config(
             database_config["postgresql"] = {
                 "host": "localhost",
                 "port": 5432,
-                "database": "ysimulator",
+                "database": "ysocial",
                 "username": "postgres",
                 "password": "password",
             }
@@ -2101,58 +1850,6 @@ def generate_hpc_config(
     return config
 
 
-def generate_photo_sharing_config(
-    exp_name,
-    db_type,
-    db_uri,
-    topics,
-    data_path,
-    db_config_dict=None,
-    is_remote=False,
-):
-    """Generate config file for the YPhotoSharing simulator type."""
-    database_config = {
-        "type": db_type,
-    }
-
-    if db_type == "sqlite":
-        database_config["sqlite"] = {"filename": "yphotosharing.db"}
-    elif db_type == "postgresql":
-        if db_config_dict:
-            database_config["postgresql"] = db_config_dict
-        else:
-            database_config["postgresql"] = {
-                "host": "localhost",
-                "port": 5432,
-                "database": "yphotosharing",
-                "username": "postgres",
-                "password": "password",
-            }
-
-    config = {
-        "server_name": "orchestrator_server",
-        "namespace": "yphotosharing",
-        "min_to_start": 1,
-        "timeout_seconds": 60,
-        "database": database_config,
-        "simulation": {
-            "num_rounds": 48,
-            "discussion_topics": [t.strip() for t in topics if t.strip()],
-        },
-        "logging": {
-            "enable_server_log": True,
-            "enable_console_log": True,
-        },
-        "platform_type": "photo_sharing",
-        "database_uri": db_uri,
-        "data_path": data_path,
-        "is_remote": is_remote,
-        "experiment_name": exp_name,
-    }
-
-    return config
-
-
 def _hpc_prompts_filename(experiment) -> str:
     from y_web.src.hpc.platforms import find_hpc_platform
 
@@ -2175,85 +1872,12 @@ def create_experiment():
     exp_group = request.form.get("exp_group", "").strip()  # Get experiment group
     repo_availability = _external_repo_availability()
 
-    if platform_type == "forum" and simulator_type == "HPC":
-        if not repo_availability.get("forum_hpc"):
-            flash(
-                _(
-                    "Forum HPC experiments are unavailable because YForum is not present."
-                ),
-                "error",
-            )
-            return redirect(url_for("admin.dashboard"))
-    elif platform_type == "forum" and not repo_availability["forum"]:
-        flash(
-            _(
-                "Forum experiments are unavailable because YServerReddit and YClientReddit are not both present."
-            ),
-            "error",
-        )
+    simulator_type, unavailable = registry.choose_simulator(
+        platform_type, simulator_type, repo_availability
+    )
+    if unavailable:
+        flash(unavailable, "error")
         return redirect(url_for("admin.dashboard"))
-
-    if platform_type == "photo_sharing" and not repo_availability["photo_sharing"]:
-        flash(
-            _(
-                "Photo Sharing experiments are unavailable because YPhotoSharing is not present."
-            ),
-            "error",
-        )
-        return redirect(url_for("admin.dashboard"))
-
-    if platform_type == "instant_messaging" and not repo_availability.get(
-        "instant_messaging"
-    ):
-        flash(
-            _(
-                "Instant messaging experiments are unavailable because YInstantMessaging is not present."
-            ),
-            "error",
-        )
-        return redirect(url_for("admin.dashboard"))
-
-    if platform_type == "dating" and not repo_availability.get("dating"):
-        flash(
-            _("Dating experiments are unavailable because YDating is not present."),
-            "error",
-        )
-        return redirect(url_for("admin.dashboard"))
-
-    if platform_type == "microblogging":
-        if simulator_type == "HPC":
-            if not repo_availability["hpc"]:
-                if repo_availability["microblogging"]:
-                    simulator_type = "Standard"
-                else:
-                    flash(
-                        _(
-                            "HPC microblogging experiments are unavailable because YMicroblogging is not present."
-                        ),
-                        "error",
-                    )
-                    return redirect(url_for("admin.dashboard"))
-        else:
-            if not repo_availability["microblogging"]:
-                if repo_availability["hpc"]:
-                    simulator_type = "HPC"
-                else:
-                    flash(
-                        _(
-                            "Microblogging experiments are unavailable because neither YServer/YClient nor YMicroblogging is present."
-                        ),
-                        "error",
-                    )
-                    return redirect(url_for("admin.dashboard"))
-    elif platform_type in {"photo_sharing", "instant_messaging", "dating"}:
-        simulator_type = "HPC"
-
-    if platform_type == "forum":
-        # the forum runs on YForum (HPC) only when the form asks for it; otherwise on the Flask pair
-        simulator_type = "HPC" if simulator_type == "HPC" else "Standard"
-    elif simulator_type != "HPC":
-        simulator_type = "Standard"
-    forum_hpc = platform_type == "forum" and simulator_type == "HPC"
 
     # Remote experiment configuration
     is_remote = 1 if request.form.get("is_remote") == "true" else 0
@@ -2338,58 +1962,35 @@ def create_experiment():
     sentiment_annotation = request.form.get("sentiment_annotation") == "true"
     emotion_annotation = request.form.get("emotion_annotation") == "true"
 
-    if platform_type == "forum" and not forum_hpc:
-        opinion_dynamics_enabled = False
-        sentiment_annotation = False
-        emotion_annotation = False
+    rules = registry.resolve(platform_type, simulator_type).creation_rules(
+        simulator_type
+    )
+    opinion_dynamics_enabled = rules.forced.get(
+        "opinion_dynamics_enabled", opinion_dynamics_enabled
+    )
+    toxicity_annotation = rules.forced.get("toxicity_annotation", toxicity_annotation)
+    perspective_api = rules.forced.get("perspective_api", perspective_api)
+    sentiment_annotation = rules.forced.get(
+        "sentiment_annotation", sentiment_annotation
+    )
+    emotion_annotation = rules.forced.get("emotion_annotation", emotion_annotation)
+    redis_enabled = rules.forced.get("redis_enabled", redis_enabled)
+    if rules.remote_error and is_remote:
+        flash(rules.remote_error, "error")
+        return redirect(url_for("admin.dashboard"))
+    if rules.sqlite_only_note and current_app.config[
+        "SQLALCHEMY_DATABASE_URI"
+    ].startswith("postgresql"):
+        current_app.logger.info(rules.sqlite_only_note)
 
-    if forum_hpc:
-        redis_enabled = False  # the forum runtime has no use for the YSimulator cache in this version
-        if is_remote:
-            flash(_("Remote forum HPC experiments are not supported."), "error")
-            return redirect(url_for("admin.dashboard"))
-        if current_app.config["SQLALCHEMY_DATABASE_URI"].startswith("postgresql"):
-            current_app.logger.info(
-                "Forum HPC experiments use SQLite even if the platform uses PostgreSQL"
-            )
-
-    if platform_type == "instant_messaging":
-        # IM has its own annotation and analytics model; the YSocial toggles do not apply (plan, 5.2)
-        opinion_dynamics_enabled = False
-        toxicity_annotation = False
-        perspective_api = None
-        sentiment_annotation = False
-        emotion_annotation = False
-        redis_enabled = False
-        if is_remote:
-            flash(_("Remote instant messaging experiments are not supported."), "error")
-            return redirect(url_for("admin.dashboard"))
-        if current_app.config["SQLALCHEMY_DATABASE_URI"].startswith("postgresql"):
-            current_app.logger.info(
-                "Instant messaging experiments use SQLite even if the platform uses PostgreSQL"
-            )
-
-    if platform_type == "dating":
-        # dating has no opinion dynamics; toxicity uses the local model (no Perspective key) and the
-        # annotations are the runtime's own (plan S1)
-        opinion_dynamics_enabled = False
-        perspective_api = None
-        redis_enabled = False
-        if is_remote:
-            flash(_("Remote dating experiments are not supported."), "error")
-            return redirect(url_for("admin.dashboard"))
-        if current_app.config["SQLALCHEMY_DATABASE_URI"].startswith("postgresql"):
-            current_app.logger.info(
-                "Dating experiments use SQLite even if the platform uses PostgreSQL"
-            )
-
-    # the dating platform has no topics (the field is hidden in the form)
+    # a platform without topics hides the field in the form
     topics = (request.form.get("tags") or "").split(",")
 
     # identify db type
     db_type = "sqlite"
-    if current_app.config["SQLALCHEMY_DATABASE_URI"].startswith("postgresql") and (
-        platform_type not in {"instant_messaging", "dating"} and not forum_hpc
+    if (
+        current_app.config["SQLALCHEMY_DATABASE_URI"].startswith("postgresql")
+        and rules.database != "own"
     ):
         db_type = "postgresql"
 
@@ -2405,13 +2006,13 @@ def create_experiment():
     db_uri = f"{BASE_DIR}{os.sep}y_web{os.sep}experiments{os.sep}{uid}{os.sep}database_server.db"
 
     # copy the clean database to the experiments folder
-    if platform_type in {"instant_messaging", "dating"} or forum_hpc:
+    if rules.database == "own":
         pass  # the runtime creates its own database on first server start: nothing to copy or ensure
-    elif platform_type in {"microblogging", "forum", "photo_sharing"}:
+    elif rules.database == "server":
         if db_type == "sqlite":
             # Only Standard experiments get a pre-created database
             # HPC experiments: database is created automatically by the server on first startup
-            if simulator_type == "Standard" and platform_type != "photo_sharing":
+            if rules.copies_clean_database:
                 clean_db_source = get_resource_path(
                     os.path.join("data_schema", "database_clean_server.db")
                 )
@@ -2541,64 +2142,14 @@ def create_experiment():
                 "password": parsed_uri.password or "password",
             }
 
-        if platform_type == "instant_messaging":
-            from ._im import ImConfigError, generate_im_server_config
-
-            try:
-                # run length, start date and round length come from the client form; humans can register
-                # at any time, so the gateway is always part of an IM experiment
-                config = generate_im_server_config(
+        try:
+            config = registry.resolve(platform_type, simulator_type).hpc_server_config(
+                ServerConfigRequest(
                     exp_name=exp_name,
+                    db_type=db_type,
                     db_uri=db_uri,
                     data_path=data_path,
-                    is_remote=is_remote,
-                    toxicity_annotation=toxicity_annotation,
-                    sentiment_annotation=sentiment_annotation,
-                    emotion_annotation=emotion_annotation,
-                    opinion_dynamics_enabled=opinion_dynamics_enabled,
-                )
-            except ImConfigError as exc:
-                shutil.rmtree(data_path, ignore_errors=True)
-                flash(
-                    _("Invalid instant messaging settings: %(why)s", why=str(exc)),
-                    "error",
-                )
-                return redirect(url_for("admin.dashboard"))
-        elif platform_type == "dating":
-            from y_web.src.dating.experiment_config import (
-                DatingConfigError,
-                generate_dating_server_config,
-            )
-
-            try:
-                config = generate_dating_server_config(
-                    exp_name=exp_name,
-                    db_uri=db_uri,
-                    data_path=data_path,
-                    is_remote=is_remote,
-                    seed=request.form.get("seed"),
-                    toxicity_annotation=toxicity_annotation,
-                    sentiment_annotation=sentiment_annotation,
-                    emotion_annotation=emotion_annotation,
-                )
-            except DatingConfigError as exc:
-                shutil.rmtree(data_path, ignore_errors=True)
-                flash(
-                    _("Invalid dating settings: %(why)s", why=str(exc)),
-                    "error",
-                )
-                return redirect(url_for("admin.dashboard"))
-        elif forum_hpc:
-            from y_web.src.forum.experiment_config import (
-                ForumConfigError,
-                generate_forum_server_config,
-            )
-
-            try:
-                config = generate_forum_server_config(
-                    exp_name=exp_name,
-                    db_uri=db_uri,
-                    data_path=data_path,
+                    db_config_dict=db_config_dict,
                     is_remote=is_remote,
                     seed=request.form.get("seed"),
                     topics=topics,
@@ -2607,49 +2158,17 @@ def create_experiment():
                     emotion_annotation=emotion_annotation,
                     opinion_dynamics_enabled=opinion_dynamics_enabled,
                     perspective_api=perspective_api,
+                    redis_enabled=redis_enabled,
+                    redis_host=redis_host,
+                    redis_port=redis_port,
+                    redis_password=redis_password,
+                    redis_sliding_window_days=redis_sliding_window_days,
                 )
-            except ForumConfigError as exc:
-                shutil.rmtree(data_path, ignore_errors=True)
-                flash(
-                    _("Invalid forum settings: %(why)s", why=str(exc)),
-                    "error",
-                )
-                return redirect(url_for("admin.dashboard"))
-        elif platform_type == "photo_sharing":
-            config = generate_photo_sharing_config(
-                exp_name=exp_name,
-                db_type=db_type,
-                db_uri=db_uri,
-                topics=topics,
-                data_path=data_path,
-                db_config_dict=db_config_dict,
-                is_remote=is_remote,
             )
-        else:
-            config = generate_hpc_config(
-                exp_name=exp_name,
-                platform_type=platform_type,
-                db_type=db_type,
-                db_uri=db_uri,
-                redis_enabled=redis_enabled,
-                redis_host=redis_host,
-                redis_port=redis_port,
-                redis_password=redis_password,
-                redis_sliding_window_days=redis_sliding_window_days,
-                perspective_api=(
-                    perspective_api
-                    if perspective_api and len(perspective_api) > 0
-                    else None
-                ),
-                toxicity_annotation=toxicity_annotation,
-                sentiment_annotation=sentiment_annotation,
-                emotion_annotation=emotion_annotation,
-                opinion_dynamics_enabled=opinion_dynamics_enabled,
-                topics=topics,
-                data_path=data_path,
-                db_config_dict=db_config_dict,
-                is_remote=is_remote,
-            )
+        except PlatformConfigError as exc:
+            shutil.rmtree(data_path, ignore_errors=True)
+            flash(str(exc), "error")
+            return redirect(url_for("admin.dashboard"))
     else:
         # Standard simulator
         config = generate_standard_config(
@@ -2678,13 +2197,9 @@ def create_experiment():
             "w",
         ) as f:
             json.dump(config, f, indent=4)
-        if platform_type == "photo_sharing":
-            prompt_packs.write_pack(
-                "prompts_ygram.json",
-                f"{BASE_DIR}{os.sep}y_web{os.sep}experiments{os.sep}{uid}{os.sep}prompts_ygram.json",
-                prompt_language,
-            )
-        # instant messaging: the prompt pack prompts_im.json is added with the clients (Phase 5)
+        registry.resolve(platform_type, simulator_type).write_new_experiment_files(
+            f"{BASE_DIR}{os.sep}y_web{os.sep}experiments{os.sep}{uid}", prompt_language
+        )
     else:
         with open(
             f"{BASE_DIR}{os.sep}y_web{os.sep}experiments{os.sep}{uid}{os.sep}config_server.json",
@@ -3036,36 +2551,10 @@ def start_experiment(uid):
     if exp.running == 1:
         return experiment_details(uid)
 
-    if is_im_experiment(exp):
-        from y_web.src.hpc.client import _resolve_hpc_experiment_folder
-        from y_web.src.im.validation import ImValidationError, validate_im_folder
-
-        try:
-            validate_im_folder(_resolve_hpc_experiment_folder(exp))
-        except ImValidationError as exc:
-            flash(
-                _("The instant messaging configuration is not valid: %(why)s")
-                % {"why": "; ".join(exc.messages[:5])},
-                "error",
-            )
-            return experiment_details(uid)
-
-    if is_dating_experiment(exp):
-        from y_web.src.dating.validation import (
-            DatingValidationError,
-            validate_dating_folder,
-        )
-        from y_web.src.hpc.client import _resolve_hpc_experiment_folder
-
-        try:
-            validate_dating_folder(_resolve_hpc_experiment_folder(exp))
-        except DatingValidationError as exc:
-            flash(
-                _("The dating configuration is not valid: %(why)s")
-                % {"why": "; ".join(exc.messages[:5])},
-                "error",
-            )
-            return experiment_details(uid)
+    invalid = registry.resolve(exp).validate_before_start(exp)
+    if invalid:
+        flash(invalid, "error")
+        return experiment_details(uid)
 
     # update the experiment status
     exp.running = 1
@@ -3219,14 +2708,9 @@ def prompts(uid):
     experiment = db.session.scalars(select(Exps).filter_by(idexp=uid)).first()
 
     # Route to the configuration page matching the experiment type.
-    if is_im_experiment(experiment):
-        return redirect(url_for("experiments.prompts_im", uid=uid))
-    if is_dating_experiment(experiment):
-        return redirect(url_for("experiments.prompts_dating", uid=uid))
-    if experiment.simulator_type == "HPC":
-        return redirect(url_for("experiments.prompts_hpc", uid=uid))
-    if experiment.platform_type == "forum":
-        return redirect(url_for("experiments.prompts_forum", uid=uid))
+    page = registry.resolve(experiment).prompts_page(experiment.simulator_type)
+    if page != "experiments.prompts":
+        return redirect(url_for(page, uid=uid))
 
     # get the prompts file for the experiment
     prompts = os.path.join(
@@ -3238,40 +2722,6 @@ def prompts(uid):
     prompts = json.load(open(prompts))
 
     return render_template("admin/prompts.html", experiment=experiment, prompts=prompts)
-
-
-@experiments.route("/admin/prompts_forum/<int:uid>")
-@login_required
-def prompts_forum(uid):
-    """Handle forum prompts operation."""
-    check_privileges(current_user.username)
-
-    from y_web.src.system.path_utils import get_writable_path
-
-    BASE_DIR = get_writable_path()
-
-    experiment = db.session.scalars(select(Exps).filter_by(idexp=uid)).first()
-
-    if not experiment:
-        flash(_("Experiment not found."), "error")
-        return redirect(url_for("admin.dashboard"))
-
-    if experiment.simulator_type == "HPC":
-        return redirect(url_for("experiments.prompts_hpc", uid=uid))
-    if experiment.platform_type != "forum":
-        return redirect(url_for("experiments.prompts", uid=uid))
-
-    prompts_path = os.path.join(
-        BASE_DIR,
-        f"y_web{os.sep}experiments{os.sep}{experiment.db_name.split(os.sep)[1]}{os.sep}{_hpc_prompts_filename(experiment)}",
-    )
-
-    with open(prompts_path) as f:
-        prompts = json.load(f)
-
-    return render_template(
-        "admin/prompts_forum.html", experiment=experiment, prompts=prompts
-    )
 
 
 @experiments.route("/admin/prompts_hpc/<int:uid>")
@@ -3318,13 +2768,9 @@ def prompts_hpc(uid):
 
 def _experiment_prompt_pack(experiment):
     """(pack file, file name in the experiment folder) holding the prompts of an experiment."""
-    if experiment.platform_type == "photo_sharing":
-        return "prompts_ygram.json", "prompts_ygram.json"
-    if experiment.platform_type == "forum":
-        return "prompts_forum.json", "prompts.json"
-    if experiment.simulator_type == "HPC":
-        return "prompts_hpc.json", "prompts.json"
-    return "prompts.json", "prompts.json"
+    return registry.resolve(experiment).experiment_prompt_pack(
+        experiment.simulator_type
+    )
 
 
 @experiments.route("/admin/prompts_language/<int:uid>", methods=["POST"])
@@ -4293,19 +3739,22 @@ def _matrix_format_value(value):
 
 def _matrix_get_experiment_mode(experiment):
     """Return the matrix catalog mode for the given experiment."""
-    if getattr(experiment, "simulator_type", "Standard") == "HPC":
-        return "hpc"
-    if getattr(experiment, "platform_type", "microblogging") == "forum":
-        return "forum"
-    return "standard"
+    simulator_type = getattr(experiment, "simulator_type", "Standard")
+    return registry.resolve(
+        getattr(experiment, "platform_type", registry.default_key()), simulator_type
+    ).client_mode(simulator_type)
 
 
 def _matrix_recsys_catalog(experiment):
     """Return mode-filtered content and follow recsys choices."""
     mode = _matrix_get_experiment_mode(experiment)
     mode_lower = mode.lower()
-    # forum experiments use the "Standard" catalogue plus the forum-only recommenders
-    mode_tokens = ("standard", "forum") if mode_lower == "forum" else (mode_lower,)
+    # some platforms use the "Standard" catalogue plus the recommenders of their own mode
+    mode_tokens = (
+        ("standard", mode_lower)
+        if registry.resolve(experiment).recsys_includes_standard
+        else (mode_lower,)
+    )
     content_recsys = [
         {
             "name": recsys.name,
@@ -5592,33 +5041,22 @@ def _matrix_describe_experiment_copy_failure(source_exp):
 
 
 def _slots_per_day_of(folder, experiment):
-    """Rounds per day: 24 for instant messaging, the configured slots for dating."""
-    from y_web.src.dating import is_dating_experiment as _is_dating
-
-    if not _is_dating(experiment):
-        return 24
-    from y_web.src.dating.clone import slots_per_day
-
-    return slots_per_day(folder)
+    """Rounds per day: the platform's slots."""
+    return registry.resolve(experiment).slots_per_day(folder)
 
 
 def _create_im_experiment_copy(
     source_exp, new_exp_name, exp_group="", config_variations=None, exp_descr=None
 ):
-    """Clone an instant messaging or dating experiment: inputs only, no database, state or logs (plan, 5.6)."""
-    from y_web.src.dating import is_dating_experiment as _is_dating
-    from y_web.src.im.clone import rewrite_server_config
+    """Clone an experiment of a platform with its own folder: inputs only, no database, state or logs (plan, 5.6)."""
+    from y_web.sdk.runtime import rewrite_server_config
     from y_web.src.system.path_utils import get_writable_path
 
-    if _is_dating(source_exp):
-        from y_web.src.dating.clone import copy_dating_folder as copy_im_folder
-        from y_web.src.dating.clone import new_uid
-    else:
-        from y_web.src.im.clone import copy_im_folder, new_uid
+    copy_im_folder, new_uid = registry.resolve(source_exp).folder_clone()
 
     if config_variations:
         current_app.logger.warning(
-            "Configuration variations are not supported for instant messaging experiments"
+            "Configuration variations are not supported for experiments of a platform with its own folder"
         )
         return False
     if current_app.config["SQLALCHEMY_DATABASE_URI"].startswith("postgresql"):
@@ -5733,9 +5171,7 @@ def _create_single_experiment_copy(
     Returns:
         bool: True if successful, False otherwise
     """
-    from y_web.src.dating import is_dating_experiment as _is_dating_src
-
-    if is_im_experiment(source_exp) or _is_dating_src(source_exp):
+    if registry.resolve(source_exp).folder_clone() is not None:
         return _create_im_experiment_copy(
             source_exp, new_exp_name, exp_group, config_variations, exp_descr
         )

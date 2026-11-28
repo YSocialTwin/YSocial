@@ -8,6 +8,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from y_web.tests._platform_repos import platform_template
+
 pytestmark = pytest.mark.integration
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -223,16 +225,30 @@ def test_a_dating_population_can_be_deployed_on_any_platform_and_the_reverse():
 # -- routes ------------------------------------------------------------------------------------------
 @pytest.fixture
 def routes(app, monkeypatch, tmp_path):
+    from y_web.routes.admin.sub import _populations_dating as admin_module
+    from y_web.routes.admin.sub import _populations_dating_routes as dating
     from y_web.routes.admin.sub import populations as mod
 
-    monkeypatch.setattr(mod, "check_privileges", lambda *_: None)
-    monkeypatch.setattr(mod, "current_user", SimpleNamespace(username="admin", id=1))
-    monkeypatch.setattr(mod, "ensure_population_username_type_column", lambda: None)
     flashes = []
-    monkeypatch.setattr(
-        mod, "flash", lambda msg, cat="message": flashes.append((cat, str(msg)))
+    for module in (
+        mod,
+        admin_module,
+        dating,
+    ):  # the dating pages belong to the platform
+        if hasattr(module, "check_privileges"):
+            monkeypatch.setattr(module, "check_privileges", lambda *_: None)
+        monkeypatch.setattr(
+            module, "current_user", SimpleNamespace(username="admin", id=1)
+        )
+        monkeypatch.setattr(
+            module,
+            "flash",
+            lambda msg, cat="message": flashes.append((cat, str(msg))),
+        )
+    monkeypatch.setattr(mod, "ensure_population_username_type_column", lambda: None)
+    return SimpleNamespace(
+        mod=mod, dating=dating, admin=admin_module, flashes=flashes, tmp=tmp_path
     )
-    return SimpleNamespace(mod=mod, flashes=flashes, tmp=tmp_path)
 
 
 def _upload(app, routes, payload: bytes, name="pop.json", **form):
@@ -294,7 +310,7 @@ def test_details_download_and_delete(app, routes, monkeypatch):
         _upload(app, routes, EXAMPLE.read_bytes(), pop_name="P")
         row = db.session.query(Population).one()
         with app.test_request_context(f"/admin/dating_population/{row.id}/download"):
-            resp = routes.mod.download_dating_population.__wrapped__(row.id)
+            resp = routes.dating.download_dating_population.__wrapped__(row.id)
             assert json.loads(resp.get_data())["agents"][0]["username"] == "user_01"
         # the generic download and details routes hand dating populations over
         with app.test_request_context(f"/admin/download_population/{row.id}"):
@@ -348,17 +364,17 @@ def test_generate_route_creates_a_population(app, routes):
         for agent in db.session.query(Agent):
             agent.education_level, agent.leaning = "Bachelor", "Centrist"
         db.session.commit()
-        routes.mod._sync_dating_population(row)
+        routes.admin.sync(row)
         assert row.education == "Bachelor" and row.leanings == "Centrist"
 
 
 def test_the_dating_templates_compile(app):
     templates = ROOT / "y_web" / "templates" / "admin"
-    for name in (
-        "population_details.html",
-        "experiment_details_dating.html",
-    ):
-        source = (templates / name).read_text(encoding="utf-8")
+    sources = [
+        (templates / "population_details.html").read_text(encoding="utf-8"),
+        platform_template("YDating", "admin/experiment_details_dating.html"),
+    ]
+    for source in sources:
         assert app.jinja_env.parse(source) is not None
 
 
@@ -548,11 +564,15 @@ def test_the_form_composer_uses_percentages_and_proposed_defaults():
 
 def test_the_creation_form_is_offered_only_when_the_runtime_is_installed(app):
     templates = ROOT / "y_web" / "templates" / "admin"
-    form = (templates / "_dating_population_form.html").read_text(encoding="utf-8")
+    form = platform_template("YDating", "admin/_dating_population_form.html")
     assert app.jinja_env.parse(form) is not None
-    populations = (templates / "populations.html").read_text(encoding="utf-8")
+    page = (templates / "populations.html").read_text(encoding="utf-8")
+    assert "platform_slots('population_form_options')" in page
+    populations = page + platform_template(
+        "YDating", "slots/population_form_options.html"
+    )
     assert "{% if dating_available %}" in populations
-    assert '{% include "admin/_dating_population_form.html" %}' in populations
+    assert '{% include "@dating/admin/_dating_population_form.html" %}' in populations
     # one form for every platform: the Dating fields are an optional, advanced section of the standard form
     # (badge of the platform, a switch, shown only when the simulator is installed), which keeps posting to its
     # own route; there is no separate box or page any more

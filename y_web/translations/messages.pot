@@ -8,14 +8,14 @@ msgid ""
 msgstr ""
 "Project-Id-Version: YSocial VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-11-13 07:49+0000\n"
+"POT-Creation-Date: 2026-11-27 08:47+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Generated-By: Babel 2.18.0\n"
+"Generated-By: Babel 2.19.0\n"
 
 msgid "\"Who to follow\" algorithm shown to standard users by default"
 msgstr ""
@@ -337,6 +337,10 @@ msgid "%(username)s avatar"
 msgstr ""
 
 #, python-format
+msgid "%(value)s is outside the scale %(low)s to %(high)s"
+msgstr ""
+
+#, python-format
 msgid "(%(count)s total)"
 msgstr ""
 
@@ -619,6 +623,9 @@ msgstr ""
 msgid ""
 "A private chat cannot be discovered: agents never join it on their own, "
 "so use it only for chats that stay almost empty."
+msgstr ""
+
+msgid "A publication with this idempotency key is already running."
 msgstr ""
 
 msgid "A report also blocks the profile"
@@ -1167,6 +1174,9 @@ msgstr ""
 msgid "Agent archetypes updated successfully."
 msgstr ""
 
+msgid "Agent badge"
+msgstr ""
+
 msgid "Agent behaviour"
 msgstr ""
 
@@ -1572,6 +1582,9 @@ msgstr ""
 msgid "Annotations and stress/reward"
 msgstr ""
 
+msgid "Anonymous registration is not available for this activity."
+msgstr ""
+
 msgid "Anonymous usage data helps improve YSocial. No personal data is collected."
 msgstr ""
 
@@ -1968,6 +1981,9 @@ msgstr ""
 msgid "Badge identifying ad-hoc agents (moderator, propaganda…)"
 msgstr ""
 
+msgid "Badge identifying ad-hoc agents next to the author name"
+msgstr ""
+
 msgid "Badge showing whether content was produced by an AI agent or a Human"
 msgstr ""
 
@@ -2271,6 +2287,9 @@ msgstr ""
 msgid "Cannot mix Standard experiments with HPC experiments in the same group."
 msgstr ""
 
+msgid "Cannot publish while the experiment is running."
+msgstr ""
+
 msgid "Cannot remove experiments from a running group"
 msgstr ""
 
@@ -2371,7 +2390,13 @@ msgstr ""
 msgid "Chat info"
 msgstr ""
 
+msgid "Chat is available only in experiments with agent memory enabled."
+msgstr ""
+
 msgid "Chat lists"
+msgstr ""
+
+msgid "Chat page (only when the experiment has agent memory)"
 msgstr ""
 
 msgid "Chat renaming likelihood"
@@ -2507,6 +2532,11 @@ msgstr ""
 msgid "Choose one of the active experiments below to enter the simulation."
 msgstr ""
 
+msgid ""
+"Choose the entries of the left menu, whether people can switch between "
+"the light and the dark theme and whether the log-out link is shown."
+msgstr ""
+
 msgid "Choose the language of the dashboard for this user."
 msgstr ""
 
@@ -2539,6 +2569,12 @@ msgstr ""
 msgid ""
 "Choose whether to consider only the interlocutor's opinion or also first-"
 "order friends' opinions"
+msgstr ""
+
+msgid "Choose which labels are displayed on photos."
+msgstr ""
+
+msgid "Choose which metadata chips are displayed below each post and comment."
 msgstr ""
 
 msgid "Choose which metadata chips are displayed below each post."
@@ -2846,6 +2882,9 @@ msgstr ""
 msgid "Comment on a News"
 msgstr ""
 
+msgid "Comment on photos and reply to comments"
+msgstr ""
+
 msgid "Comment weight"
 msgstr ""
 
@@ -3030,7 +3069,7 @@ msgstr ""
 
 msgid ""
 "Configure how many entries are retrieved from RSS feeds, Reddit "
-"endpoints, and database fallbacks during forum simulations."
+"endpoints, and database fallbacks during simulations."
 msgstr ""
 
 msgid ""
@@ -3336,6 +3375,12 @@ msgstr ""
 msgid "Copy Group"
 msgstr ""
 
+msgid "Copy link"
+msgstr ""
+
+msgid "Copy the direct sign-up link"
+msgstr ""
+
 msgid ""
 "Core information about this synthetic population, including configuration"
 " and agent demographics."
@@ -3518,6 +3563,10 @@ msgstr ""
 msgid "Create your account"
 msgstr ""
 
+#, python-format
+msgid "Create your account to join: %(name)s"
+msgstr ""
+
 msgid "Create your profile"
 msgstr ""
 
@@ -3550,8 +3599,20 @@ msgstr ""
 msgid "Creating chats is not available here."
 msgstr ""
 
+msgid "Creator"
+msgstr ""
+
+msgid "Creator (creator economy)"
+msgstr ""
+
 #, python-format
 msgid "Creator Tier %%"
+msgstr ""
+
+msgid "Creator experiments are unavailable because YCreator is not present."
+msgstr ""
+
+msgid "Creator profile"
 msgstr ""
 
 msgid "Creator tier"
@@ -4246,6 +4307,9 @@ msgstr ""
 msgid "Deleted (researcher only)"
 msgstr ""
 
+msgid "Deleted account"
+msgstr ""
+
 msgid "Delivered"
 msgstr ""
 
@@ -4489,6 +4553,9 @@ msgstr ""
 msgid "Dormant there: the agent takes a break on this platform"
 msgstr ""
 
+msgid "Down-arrow vote on posts and comments"
+msgstr ""
+
 msgid "Download"
 msgstr ""
 
@@ -4544,6 +4611,9 @@ msgid ""
 msgstr ""
 
 msgid "Downloading…"
+msgstr ""
+
+msgid "Downvote"
 msgstr ""
 
 #, python-format
@@ -4617,6 +4687,11 @@ msgid ""
 msgstr ""
 
 msgid ""
+"Each row has a direct sign-up link: visitors who open it see only that "
+"activity, already selected."
+msgstr ""
+
+msgid ""
 "Each row is a selected hashtag, each column is a day, and color depth is "
 "normalized within each hashtag row. Tooltips report actual daily volume."
 msgstr ""
@@ -4662,6 +4737,9 @@ msgid "Edit LLM Prompts"
 msgstr ""
 
 msgid "Edit Profile"
+msgstr ""
+
+msgid "Edit interests"
 msgstr ""
 
 msgid "Edit message"
@@ -4717,6 +4795,9 @@ msgid "Email"
 msgstr ""
 
 msgid "Email is already in use by another user"
+msgstr ""
+
+msgid "Email or username"
 msgstr ""
 
 msgid "Email updated successfully"
@@ -4962,6 +5043,9 @@ msgid ""
 "draws the profile photos (photorealistic faces or cartoon characters)."
 msgstr ""
 
+msgid "Enter the link to the image you are commenting on..."
+msgstr ""
+
 msgid "Enter the link to the immage you are commenting on..."
 msgstr ""
 
@@ -5203,6 +5287,19 @@ msgstr ""
 
 #, python-format
 msgid ""
+"Experiment %(experiment)r has no HPC database yet -- it must be started "
+"at least once (even if since stopped) before scenarios can be published "
+"to it."
+msgstr ""
+
+#, python-format
+msgid ""
+"Experiment %(experiment)r has no HPC database yet -- it must be started "
+"at least once before scenarios can be validated/published against it."
+msgstr ""
+
+#, python-format
+msgid ""
 "Experiment '%(created_names)s' successfully created as part of copied "
 "group '%(target_group)s'."
 msgstr ""
@@ -5356,6 +5453,9 @@ msgstr ""
 msgid "Experiments grouped by project. Click to expand/collapse."
 msgstr ""
 
+msgid "Experiments of this module"
+msgstr ""
+
 msgid "Experiments per group"
 msgstr ""
 
@@ -5376,6 +5476,9 @@ msgstr ""
 msgid ""
 "Experiments with infinite-duration clients cannot be used in scheduled "
 "experiment groups."
+msgstr ""
+
+msgid "Explore"
 msgstr ""
 
 msgid "Explore the active social graph around this profile."
@@ -5533,6 +5636,9 @@ msgstr ""
 msgid "False"
 msgstr ""
 
+msgid "Fan profile"
+msgstr ""
+
 msgid "Fantasy cartoon characters"
 msgstr ""
 
@@ -5572,6 +5678,9 @@ msgstr ""
 msgid "Feed algorithm shown to standard users by default"
 msgstr ""
 
+msgid "Feed assignments updated successfully."
+msgstr ""
+
 msgid "Feed limits updated successfully."
 msgstr ""
 
@@ -5583,6 +5692,15 @@ msgstr ""
 
 #, python-format
 msgid "Feed source returned HTTP %(code)s."
+msgstr ""
+
+msgid "Feed tab: Friends"
+msgstr ""
+
+msgid "Feed tab: Popular"
+msgstr ""
+
+msgid "Feed tab: Recent"
 msgstr ""
 
 msgid "Feeds"
@@ -5627,8 +5745,8 @@ msgstr ""
 
 msgid ""
 "Fields stored with the agents that only some platforms read, in groups: "
-"appearance, Dating and Photo Sharing fields, and any other custom field. "
-"Each card shows how many agents have the field and how its values are "
+"appearance, platform-specific fields, and any other custom field. Each "
+"card shows how many agents have the field and how its values are "
 "distributed."
 msgstr ""
 
@@ -5723,6 +5841,9 @@ msgstr ""
 msgid "Follow accounts to update your feed and social graph."
 msgstr ""
 
+msgid "Follow back"
+msgstr ""
+
 msgid "Follow these steps to set up and run a simulation:"
 msgstr ""
 
@@ -5747,7 +5868,7 @@ msgstr ""
 msgid "Following"
 msgstr ""
 
-msgid "Following the"
+msgid "Follows"
 msgstr ""
 
 msgid ""
@@ -5799,19 +5920,7 @@ msgstr ""
 msgid "Forum HPC experiments are unavailable because YForum is not present."
 msgstr ""
 
-msgid "Forum Image Feed Assignment"
-msgstr ""
-
 msgid "Forum Image Feeds"
-msgstr ""
-
-msgid "Forum Image Resources"
-msgstr ""
-
-msgid "Forum RSS Feed Assignment"
-msgstr ""
-
-msgid "Forum RSS Resources"
 msgstr ""
 
 msgid "Forum avatar mode updated successfully."
@@ -5824,9 +5933,6 @@ msgstr ""
 msgid ""
 "Forum experiments are unavailable because YServerReddit and YClientReddit"
 " are not both present."
-msgstr ""
-
-msgid "Forum feed assignments updated successfully."
 msgstr ""
 
 msgid "Forum participant"
@@ -5847,6 +5953,9 @@ msgid ""
 msgstr ""
 
 msgid "Forward"
+msgstr ""
+
+msgid "Forward a message to another chat"
 msgstr ""
 
 msgid "Forward to the chat with id:"
@@ -5872,6 +5981,9 @@ msgid "Frequently Used Hashtags"
 msgstr ""
 
 msgid "Friendly/Compassionate"
+msgstr ""
+
+msgid "Friends"
 msgstr ""
 
 msgid "Friends filters"
@@ -6312,6 +6424,9 @@ msgstr ""
 msgid "Health"
 msgstr ""
 
+msgid "Heart reaction on photos"
+msgstr ""
+
 msgid "Heartbeat interval (seconds)"
 msgstr ""
 
@@ -6639,6 +6754,9 @@ msgstr ""
 msgid "Image Commentary (User)"
 msgstr ""
 
+msgid "Image Feed Assignment"
+msgstr ""
+
 msgid "Image Feed Limits"
 msgstr ""
 
@@ -6652,6 +6770,9 @@ msgid "Image Generation Model (Transformer-based)"
 msgstr ""
 
 msgid "Image Processing"
+msgstr ""
+
+msgid "Image Resources"
 msgstr ""
 
 msgid "Image Transcription (Optional)"
@@ -6957,7 +7078,7 @@ msgstr ""
 
 msgid ""
 "Interests remain part of the reusable resource so the same subreddit "
-"behaves consistently when reused across forum simulations."
+"behaves consistently when reused across simulations."
 msgstr ""
 
 msgid "Interface language"
@@ -6988,10 +7109,17 @@ msgstr ""
 msgid "Interview is unavailable because memory is disabled for this experiment."
 msgstr ""
 
+msgid "Interview page (researchers and administrators)"
+msgstr ""
+
 msgid "Intra-block edge probability"
 msgstr ""
 
 msgid "Intra-block probability"
+msgstr ""
+
+#, python-format
+msgid "Invalid Creator settings: %(why)s"
 msgstr ""
 
 msgid "Invalid JSON format"
@@ -7242,6 +7370,9 @@ msgstr ""
 msgid ""
 "Keep defaults for small and medium experiments. Increase limits only when"
 " you need broader topical variety or longer-running content pools."
+msgstr ""
+
+msgid "Keep participants' reactions apart"
 msgstr ""
 
 msgid "Keep swiping"
@@ -7511,6 +7642,9 @@ msgstr ""
 msgid "Left (round)"
 msgstr ""
 
+msgid "Left menu"
+msgstr ""
+
 msgid "Left the platform"
 msgstr ""
 
@@ -7560,6 +7694,9 @@ msgid ""
 " the agents' language model."
 msgstr ""
 
+msgid "Let the user change between the light and the dark theme"
+msgstr ""
+
 msgid "Let's create your first simulation in just 4 easy steps."
 msgstr ""
 
@@ -7570,6 +7707,9 @@ msgid "Let's see what makes us feel"
 msgstr ""
 
 msgid "Let's see what we are saying about"
+msgstr ""
+
+msgid "Light / dark theme switch"
 msgstr ""
 
 msgid "Like"
@@ -7587,6 +7727,12 @@ msgstr ""
 msgid "Likes"
 msgstr ""
 
+msgid ""
+"Likes and dislikes of a participant are seen only by that participant: "
+"the counters of the other users and the popularity of the posts do not "
+"change"
+msgstr ""
+
 msgid "Likes per agent per day"
 msgstr ""
 
@@ -7602,7 +7748,22 @@ msgstr ""
 msgid "Link URL*"
 msgstr ""
 
+msgid "Link back to the admin area (administrators)"
+msgstr ""
+
+msgid "Link to the feed"
+msgstr ""
+
+msgid "Link to the profile of the logged-in user"
+msgstr ""
+
 msgid "Linkedin"
+msgstr ""
+
+msgid "Links to other users' profiles"
+msgstr ""
+
+msgid "Links to the discussion pages"
 msgstr ""
 
 msgid "Lithuanian"
@@ -7688,6 +7849,9 @@ msgstr ""
 msgid "Log out from your account."
 msgstr ""
 
+msgid "Log out link"
+msgstr ""
+
 msgid "Log-Normal"
 msgstr ""
 
@@ -7727,13 +7891,13 @@ msgstr ""
 msgid ""
 "Look of the agent. An attribute left empty is not assigned. The traits "
 "are stored with the agent and read by every platform that needs them (the"
-" Dating profile photos, for one)."
+" profile photos, for one)."
 msgstr ""
 
 msgid ""
 "Look of the agents. An attribute with no value selected is not assigned. "
 "The traits are stored with the agent and read by every platform that "
-"needs them (the Dating profile photos, for one)."
+"needs them (the profile photos, for one)."
 msgstr ""
 
 msgid "Look of the photos"
@@ -7828,6 +7992,9 @@ msgid "Mandatory. Select one of the installed custom agent families."
 msgstr ""
 
 msgid "Margin for a super like"
+msgstr ""
+
+msgid "Mark messages written by agents"
 msgstr ""
 
 msgid "Mark read"
@@ -8094,8 +8261,8 @@ msgid "Microblogging (i.e., X/BlueSky)"
 msgstr ""
 
 msgid ""
-"Microblogging experiments are unavailable because neither YServer/YClient"
-" nor YMicroblogging is present."
+"Microblogging experiments are unavailable because neither YServer nor "
+"YClient is present."
 msgstr ""
 
 msgid "Migration"
@@ -8550,6 +8717,9 @@ msgstr ""
 msgid "New name for this chat"
 msgstr ""
 
+msgid "New photo"
+msgstr ""
+
 msgid "New post"
 msgstr ""
 
@@ -8930,6 +9100,12 @@ msgstr ""
 msgid "No platform chosen yet."
 msgstr ""
 
+msgid "No platform repository can create clients for this experiment."
+msgstr ""
+
+msgid "No platform repository provides this page for the experiment."
+msgstr ""
+
 msgid "No platform."
 msgstr ""
 
@@ -8968,6 +9144,9 @@ msgid "No recommended photos are available yet."
 msgstr ""
 
 msgid "No releases available"
+msgstr ""
+
+msgid "No results found."
 msgstr ""
 
 #, python-format
@@ -9125,6 +9304,9 @@ msgid "Nothing found."
 msgstr ""
 
 msgid "Nothing found. Try fewer filters."
+msgstr ""
+
+msgid "Nothing is trending yet."
 msgstr ""
 
 msgid "Nothing matches your search."
@@ -9369,6 +9551,11 @@ msgstr ""
 msgid "Only show profiles within the distance"
 msgstr ""
 
+msgid ""
+"Only the posts chosen by the experiment authors, in the order they "
+"defined."
+msgstr ""
+
 msgid "Only this agent"
 msgstr ""
 
@@ -9603,6 +9790,9 @@ msgid "Other"
 msgstr ""
 
 msgid "Other (a Hugging Face model id)"
+msgstr ""
+
+msgid "Other Creator fields"
 msgstr ""
 
 msgid "Other Dating fields"
@@ -9842,6 +10032,9 @@ msgid "People Following Me"
 msgstr ""
 
 msgid "People I Follow"
+msgstr ""
+
+msgid "People I follow"
 msgstr ""
 
 msgid "People and pages you can follow in this experiment."
@@ -10309,7 +10502,91 @@ msgstr ""
 msgid "Post"
 msgstr ""
 
+#, python-format
+msgid "Post %(tmp_id)r, metadata %(metadata_type)r: %(message)s"
+msgstr ""
+
+#, python-format
+msgid ""
+"Post %(tmp_id)r: %(count)s reactions are requested but the experiment has"
+" only %(available)s other agents."
+msgstr ""
+
+#, python-format
+msgid "Post %(tmp_id)r: %(message)s"
+msgstr ""
+
+#, python-format
+msgid "Post %(tmp_id)r: author_user_id=%(author_user_id)r does not exist."
+msgstr ""
+
+#, python-format
+msgid "Post %(tmp_id)r: author_user_id=%(author_user_id)s does not exist."
+msgstr ""
+
+#, python-format
+msgid "Post %(tmp_id)r: day and hour must be non-negative integers."
+msgstr ""
+
+#, python-format
+msgid "Post %(tmp_id)r: day and hour must be set together."
+msgstr ""
+
+#, python-format
+msgid "Post %(tmp_id)r: emotion_id=%(emotion_id)r does not exist."
+msgstr ""
+
+#, python-format
+msgid "Post %(tmp_id)r: emotion_id=%(emotion_id)s does not exist."
+msgstr ""
+
+#, python-format
+msgid "Post %(tmp_id)r: generation settings are invalid."
+msgstr ""
+
+#, python-format
+msgid "Post %(tmp_id)r: hashtags must be at most 20 characters."
+msgstr ""
+
+#, python-format
+msgid ""
+"Post %(tmp_id)r: mentions are available only for comments and must name "
+"an experiment agent."
+msgstr ""
+
+#, python-format
+msgid "Post %(tmp_id)r: not enough other agents to give it %(count)s reactions."
+msgstr ""
+
+#, python-format
+msgid ""
+"Post %(tmp_id)r: opinion must be numeric, linked to a topic, and within "
+"its selected admin scale (%(reason)s)."
+msgstr ""
+
+#, python-format
+msgid "Post %(tmp_id)r: select emotions from this experiment's vocabulary."
+msgstr ""
+
+#, python-format
+msgid ""
+"Post %(tmp_id)r: the topic %(topic)r is not in this experiment and is "
+"longer than 20 characters (the limit for a new topic). Choose an existing"
+" topic or shorten it."
+msgstr ""
+
+#, python-format
+msgid "Post %(tmp_id)r: topic_id=%(topic_id)r does not exist."
+msgstr ""
+
+#, python-format
+msgid "Post %(tmp_id)r: topic_id=%(topic_id)s does not exist."
+msgstr ""
+
 msgid "Post ID"
+msgstr ""
+
+msgid "Post alerts"
 msgstr ""
 
 msgid "Post author name"
@@ -10407,6 +10684,11 @@ msgid ""
 msgstr ""
 
 msgid "Previous"
+msgstr ""
+
+msgid ""
+"Previous / Next buttons below the feed when infinite scrolling is "
+"disabled. Switch them off to show a single page of posts."
 msgstr ""
 
 msgid "Previous Page"
@@ -10817,9 +11099,6 @@ msgstr ""
 msgid "Public:"
 msgstr ""
 
-msgid "Publish"
-msgstr ""
-
 msgid "Queue of World Simulations: one runs at a time, in order."
 msgstr ""
 
@@ -10829,15 +11108,21 @@ msgstr ""
 msgid "RSS Feed"
 msgstr ""
 
+msgid "RSS Feed Assignment"
+msgstr ""
+
 msgid "RSS Feed Limits"
 msgstr ""
 
 msgid "RSS Feeds"
 msgstr ""
 
+msgid "RSS Resources"
+msgstr ""
+
 msgid ""
 "RSS and Reddit JSON feed sources are now stored in the dashboard database"
-" and can be reused across multiple forum experiments."
+" and can be reused across multiple experiments."
 msgstr ""
 
 msgid "RSS feed URL is required."
@@ -10931,6 +11216,9 @@ msgstr ""
 msgid "React %(e)s"
 msgstr ""
 
+msgid "React to a message"
+msgstr ""
+
 msgid "Reaction counters"
 msgstr ""
 
@@ -11001,6 +11289,9 @@ msgid "Recency first"
 msgstr ""
 
 msgid "Recency horizon for semantic search candidates."
+msgstr ""
+
+msgid "Recent"
 msgstr ""
 
 msgid "Recent MoP Interactions"
@@ -11211,6 +11502,9 @@ msgstr ""
 msgid "Remote"
 msgstr ""
 
+msgid "Remote Creator experiments are not supported."
+msgstr ""
+
 msgid "Remote Experiment"
 msgstr ""
 
@@ -11285,6 +11579,9 @@ msgstr ""
 msgid "Replay Tutorial"
 msgstr ""
 
+msgid "Replies"
+msgstr ""
+
 msgid "Replies and reactions triggered by the activity of other agents."
 msgstr ""
 
@@ -11306,7 +11603,13 @@ msgstr ""
 msgid "Reply context (characters)"
 msgstr ""
 
+msgid "Reply to a message or in a thread"
+msgstr ""
+
 msgid "Reply to posts and threads"
+msgstr ""
+
+msgid "Reply to threads and to other comments"
 msgstr ""
 
 msgid "Replying and reacting"
@@ -11469,31 +11772,25 @@ msgstr ""
 msgid "Retry"
 msgstr ""
 
-msgid "Reusable Forum Image Resources"
-msgstr ""
-
-msgid "Reusable Forum RSS Resources"
-msgstr ""
-
 msgid "Reusable Image Resources"
 msgstr ""
 
 msgid "Reusable RSS Resources"
 msgstr ""
 
+msgid "Reusable RSS feed deleted."
+msgstr ""
+
+msgid "Reusable RSS feed saved."
+msgstr ""
+
 msgid "Reusable RSS feeds"
 msgstr ""
 
-msgid "Reusable forum RSS feed deleted."
+msgid "Reusable image feed deleted."
 msgstr ""
 
-msgid "Reusable forum RSS feed saved."
-msgstr ""
-
-msgid "Reusable forum image feed deleted."
-msgstr ""
-
-msgid "Reusable forum image feed saved."
+msgid "Reusable image feed saved."
 msgstr ""
 
 msgid "Reusable image source"
@@ -11506,7 +11803,7 @@ msgid "Reuse Actors"
 msgstr ""
 
 msgid ""
-"Reuse the standard scheduling and runtime controls, without forum-"
+"Reuse the standard scheduling and runtime controls, without platform-"
 "specific memory, recsys, network, or archetype configuration."
 msgstr ""
 
@@ -11688,10 +11985,10 @@ msgstr ""
 msgid "Save Embedding Settings"
 msgstr ""
 
-msgid "Save Feed Limits"
+msgid "Save Feed Assignment"
 msgstr ""
 
-msgid "Save Forum Feed Assignment"
+msgid "Save Feed Limits"
 msgstr ""
 
 msgid "Save Image Feed Assignment"
@@ -11730,6 +12027,9 @@ msgstr ""
 msgid "Save language"
 msgstr ""
 
+msgid "Save left menu"
+msgstr ""
+
 msgid "Save news feeds"
 msgstr ""
 
@@ -11763,13 +12063,13 @@ msgstr ""
 #, python-format
 msgid ""
 "Saving this page still writes the standard %(file)s experiment file, so "
-"forum execution keeps the same contract."
+"execution keeps the same contract."
 msgstr ""
 
 #, python-format
 msgid ""
 "Saving this page still writes the standard %(file)s experiment file, so "
-"the existing forum runtime remains unchanged."
+"the existing runtime remains unchanged."
 msgstr ""
 
 msgid "Say what you are looking for"
@@ -11779,6 +12079,13 @@ msgid "Scale Free (Barabási-Albert)"
 msgstr ""
 
 msgid "Scale of the stress and reward changes; 1 is the default."
+msgstr ""
+
+msgid "Scenario has no threads to publish."
+msgstr ""
+
+#, python-format
+msgid "Scenario is currently being published by user %(locked_by)r."
 msgstr ""
 
 msgid "Schedule"
@@ -11909,6 +12216,9 @@ msgid "Search top-k"
 msgstr ""
 
 msgid "Search topics and photo tags."
+msgstr ""
+
+msgid "Search, interests and trending topics"
 msgstr ""
 
 msgid "Search..."
@@ -12137,15 +12447,15 @@ msgid ""
 msgstr ""
 
 msgid ""
-"Select which reusable RSS resources should be assigned to this forum "
-"experiment. Feed validation and creation now live in the shared forum "
-"resource workspace."
+"Select which reusable RSS resources should be assigned to this "
+"experiment. Feed validation and creation now live in the shared resource "
+"workspace."
 msgstr ""
 
 msgid ""
 "Select which reusable subreddit image feeds should be assigned to this "
-"forum experiment. Validation and creation now live in the shared forum "
-"image resource workspace."
+"experiment. Validation and creation now live in the shared image resource"
+" workspace."
 msgstr ""
 
 msgid "Select..."
@@ -12222,6 +12532,15 @@ msgid "Semantic Retrieval"
 msgstr ""
 
 msgid "Send"
+msgstr ""
+
+msgid "Send / share"
+msgstr ""
+
+msgid "Send a photo to others"
+msgstr ""
+
+msgid "Send message"
 msgstr ""
 
 msgid "Senior Researcher"
@@ -12366,6 +12685,9 @@ msgstr ""
 msgid "Share Single Experiment"
 msgstr ""
 
+msgid "Share a new photo"
+msgstr ""
+
 msgid "Share and comment an Image"
 msgstr ""
 
@@ -12489,13 +12811,28 @@ msgstr ""
 msgid "Show the \"Suggested Friends\" box next to the feed"
 msgstr ""
 
+msgid "Show the \"Suggestions for you\" box beside the feed"
+msgstr ""
+
 msgid "Show the \"Trending Hashtags\" box in the side column"
+msgstr ""
+
+msgid "Show the content recommender system box beside the feed"
 msgstr ""
 
 msgid "Show the interest / opinion sliders in the Edit Profile page"
 msgstr ""
 
+msgid "Show the live annotation statistics box beside the feed"
+msgstr ""
+
+msgid "Show the log-out button at the bottom of the menu"
+msgstr ""
+
 msgid "Show the opinion to the agent"
+msgstr ""
+
+msgid "Show the pagination buttons"
 msgstr ""
 
 msgid "Show the photos to the model"
@@ -12508,6 +12845,9 @@ msgid "Show the reactions under each message"
 msgstr ""
 
 msgid "Show where a forwarded message comes from"
+msgstr ""
+
+msgid "Show whether the author is an agent or a person"
 msgstr ""
 
 #, python-format
@@ -12603,6 +12943,12 @@ msgid ""
 "Simulation runtime for Tinder-like dating experiments: profiles, swipes, "
 "mutual matches, private conversations and interchangeable matching "
 "recommenders."
+msgstr ""
+
+msgid ""
+"Simulation runtime for creator-economy experiments: creators publish free"
+" and paid content, fans subscribe, tip and write, and a double-entry "
+"ledger of virtual credits keeps every transfer verifiable."
 msgstr ""
 
 msgid ""
@@ -13011,8 +13357,8 @@ msgid "Stress/reward analytics not available"
 msgstr ""
 
 msgid ""
-"Stress/reward settings are available only for microblogging, forum, and "
-"HPC experiments."
+"Stress/reward settings are available only for the platforms that support "
+"them."
 msgstr ""
 
 msgid "Stress/reward settings updated."
@@ -13098,6 +13444,9 @@ msgstr ""
 msgid "Suggested page"
 msgstr ""
 
+msgid "Suggestions"
+msgstr ""
+
 msgid "Suggestions for you"
 msgstr ""
 
@@ -13164,6 +13513,22 @@ msgstr ""
 msgid "Switch light or dark theme"
 msgstr ""
 
+msgid ""
+"Switch off to remove every link to the thread (discussion) pages: the "
+"post menu entry, the \"Shared from\" link, the notification and mention "
+"links"
+msgstr ""
+
+msgid ""
+"Switch off to remove the search boxes (top bar and Explore page); the "
+"search service answers nothing"
+msgstr ""
+
+msgid ""
+"Switch off to show names and avatars as plain text: the profiles of the "
+"other users cannot be opened (your own stays reachable)"
+msgstr ""
+
 msgid "Switch photo user"
 msgstr ""
 
@@ -13208,6 +13573,17 @@ msgstr ""
 msgid ""
 "System settings, the LLM server and the vocabularies used to describe "
 "agents and content."
+msgstr ""
+
+msgid "Tab next to Home with the most reacted posts (ReverseChronoPopularity)"
+msgstr ""
+
+msgid "Tab next to Home with the newest posts first (ReverseChrono)"
+msgstr ""
+
+msgid ""
+"Tab next to Home with the posts of the people the user follows "
+"(ReverseChronoFollowers)"
 msgstr ""
 
 msgid "Tab of the photo feed shown when a participant opens it"
@@ -13343,6 +13719,10 @@ msgstr ""
 msgid "The Broadcaster:"
 msgstr ""
 
+#, python-format
+msgid "The Creator configuration is not valid: %(why)s"
+msgstr ""
+
 msgid "The Dating simulator is not installed."
 msgstr ""
 
@@ -13421,6 +13801,11 @@ msgstr ""
 msgid "The YFederation plugin is not installed."
 msgstr ""
 
+msgid ""
+"The action could not be completed. Check the server log and the LLM "
+"settings."
+msgstr ""
+
 msgid "The action was refused."
 msgstr ""
 
@@ -13495,6 +13880,11 @@ msgid ""
 msgstr ""
 
 msgid "The app cannot be shown right now."
+msgstr ""
+
+msgid ""
+"The base experiment changed since this scenario was last opened; reload "
+"the scenario before publishing."
 msgstr ""
 
 #, python-format
@@ -13780,6 +14170,9 @@ msgstr ""
 msgid "The password must have at least %(n)s characters."
 msgstr ""
 
+msgid "The people and pages the user follows"
+msgstr ""
+
 msgid "The picture could not be stored."
 msgstr ""
 
@@ -14017,8 +14410,8 @@ msgid "The two accounts are matched"
 msgstr ""
 
 msgid ""
-"The updated forum feed assignment has been saved. Running clients will "
-"use the new feeds after they are restarted."
+"The updated feed assignment has been saved. Running clients will use the "
+"new feeds after they are restarted."
 msgstr ""
 
 msgid ""
@@ -14068,6 +14461,9 @@ msgstr ""
 msgid "Thematic Characterization"
 msgstr ""
 
+msgid "Theme"
+msgstr ""
+
 msgid "Themes gaining momentum right now"
 msgstr ""
 
@@ -14097,7 +14493,7 @@ msgstr ""
 
 #, python-format
 msgid ""
-"These feeds live in the dashboard DB and can be assigned to any forum "
+"These feeds live in the dashboard DB and can be assigned to any "
 "experiment from %(page)s."
 msgstr ""
 
@@ -14106,7 +14502,7 @@ msgstr ""
 
 msgid ""
 "These remain experiment-specific. Provide one URL per line for sources "
-"that should be pinned directly into this forum simulation."
+"that should be pinned directly into this simulation."
 msgstr ""
 
 msgid ""
@@ -14118,8 +14514,8 @@ msgstr ""
 
 msgid ""
 "These settings control how much external content is ingested during a "
-"forum simulation. Higher values increase variety but also startup and "
-"refresh costs."
+"simulation. Higher values increase variety but also startup and refresh "
+"costs."
 msgstr ""
 
 #, python-format
@@ -14139,9 +14535,20 @@ msgstr ""
 msgid "They ghosted me"
 msgstr ""
 
+msgid "This activity is not open for registration at the moment."
+msgstr ""
+
 msgid ""
 "This ad hoc client requires an LLM model because at least one managed "
 "agent uses an LLM-backed behavior."
+msgstr ""
+
+#, python-format
+msgid "This adapter only publishes HPC experiments, got %(simulator_type)r."
+msgstr ""
+
+#, python-format
+msgid "This adapter only publishes Standard experiments, got %(simulator_type)r."
 msgstr ""
 
 msgid "This backend cannot take part in a World Simulation."
@@ -14184,6 +14591,13 @@ msgid ""
 "everything, from the texts to the images."
 msgstr ""
 
+#, python-format
+msgid ""
+"This experiment's Standard schema cannot store a link URL longer than "
+"%(max_length)s characters; shorten the URL (e.g. remove tracking query "
+"parameters) before publishing."
+msgstr ""
+
 msgid "This interaction is switched off for the experiment."
 msgstr ""
 
@@ -14213,7 +14627,7 @@ msgstr ""
 msgid "This name is taken or there is no room for more participants."
 msgstr ""
 
-msgid "This page is only available for forum and instant messaging experiments."
+msgid "This page is only available for experiments that read feeds."
 msgstr ""
 
 msgid ""
@@ -14276,6 +14690,10 @@ msgstr ""
 msgid "Thread"
 msgstr ""
 
+#, python-format
+msgid "Thread %(tmp_id)r has no posts."
+msgstr ""
+
 msgid "Thread Context Length"
 msgstr ""
 
@@ -14289,9 +14707,6 @@ msgid "Thread Corruption Rate"
 msgstr ""
 
 msgid "Thread Decay (lambda)"
-msgstr ""
-
-msgid "Thread Focus"
 msgstr ""
 
 msgid "Thread Resummarize Every (events)"
@@ -14719,6 +15134,9 @@ msgstr ""
 msgid "Trend analysis of server compute time and simulation time progression."
 msgstr ""
 
+msgid "Trending"
+msgstr ""
+
 msgid "Trending Emotions"
 msgstr ""
 
@@ -14939,6 +15357,9 @@ msgstr ""
 msgid "Unsure"
 msgstr ""
 
+msgid "Up-arrow vote on posts and comments"
+msgstr ""
+
 msgid "Update"
 msgstr ""
 
@@ -15094,6 +15515,9 @@ msgstr ""
 msgid "Upper bound must be in [0, 1]"
 msgstr ""
 
+msgid "Upvote"
+msgstr ""
+
 msgid "Usage"
 msgstr ""
 
@@ -15135,15 +15559,13 @@ msgstr ""
 msgid "Use the dedicated HPC client creation route for this experiment."
 msgstr ""
 
+msgid "Use the dedicated client creation route for this experiment."
+msgstr ""
+
 msgid "Use the dedicated forum client creation route for this experiment."
 msgstr ""
 
 msgid "Use the dedicated standard client creation route for this experiment."
-msgstr ""
-
-msgid ""
-"Use the dedicated standard or forum client creation route for this "
-"experiment."
 msgstr ""
 
 msgid ""
@@ -15275,7 +15697,7 @@ msgstr ""
 
 msgid ""
 "Validate a source once, save it to the dashboard database, and reuse it "
-"across multiple forum experiments."
+"across multiple experiments."
 msgstr ""
 
 msgid ""
@@ -15286,7 +15708,7 @@ msgstr ""
 
 msgid ""
 "Validate subreddit-based image feeds once, store them centrally, and "
-"assign them to any forum experiment as needed."
+"assign them to any experiment as needed."
 msgstr ""
 
 #, python-format
@@ -15695,6 +16117,9 @@ msgstr ""
 msgid "What is a client?"
 msgstr ""
 
+msgid "What is happening?"
+msgstr ""
+
 msgid ""
 "What is specific to dating: intents, cities, interests and how many "
 "agents have photos and a biography. The agents are standard agents; the "
@@ -15759,6 +16184,9 @@ msgid "What you assigned to posts and comments"
 msgstr ""
 
 msgid "What's Next?"
+msgstr ""
+
+msgid "What's up?"
 msgstr ""
 
 msgid "When"
@@ -16012,7 +16440,7 @@ msgstr ""
 msgid "Write a short title..."
 msgstr ""
 
-msgid "Write something about you..."
+msgid "Write in a chat"
 msgstr ""
 
 msgid "Write the actor log file"
@@ -16119,6 +16547,9 @@ msgid "You are not allowed to view this experiment."
 msgstr ""
 
 msgid "You are not assigned to any experiments. Please contact an administrator."
+msgstr ""
+
+msgid "You are seeing the posts your recommender ranks last."
 msgstr ""
 
 #, python-format
@@ -16284,6 +16715,12 @@ msgstr ""
 msgid "Your experiment archive is ready to download."
 msgstr ""
 
+msgid "Your interests"
+msgstr ""
+
+msgid "Your interests help us find what you like!"
+msgstr ""
+
 msgid "Your profile"
 msgstr ""
 
@@ -16349,6 +16786,9 @@ msgid "algorithms"
 msgstr ""
 
 msgid "an integer"
+msgstr ""
+
+msgid "an opinion needs a topic"
 msgstr ""
 
 msgid "and"
@@ -16445,6 +16885,9 @@ msgstr ""
 msgid "discovered"
 msgstr ""
 
+msgid "disliked your post"
+msgstr ""
+
 msgid "draft"
 msgstr ""
 
@@ -16488,10 +16931,23 @@ msgstr ""
 msgid "experiments_per_group is required"
 msgstr ""
 
+msgid ""
+"external/YSimulator is not installed in this environment -- cannot "
+"publish to an HPC experiment's physical schema."
+msgstr ""
+
+msgid ""
+"external/YSimulator is not installed in this environment -- cannot "
+"validate against an HPC experiment's physical schema."
+msgstr ""
+
 msgid "failed"
 msgstr ""
 
 msgid "failure"
+msgstr ""
+
+msgid "followed you"
 msgstr ""
 
 msgid "follows a branch without git; updates replace local changes"
@@ -16504,9 +16960,6 @@ msgid "forum"
 msgstr ""
 
 msgid "forwarded again"
-msgstr ""
-
-msgid "full discussion thread"
 msgstr ""
 
 msgid "group_ids is required"
@@ -16534,9 +16987,6 @@ msgstr ""
 msgid "images"
 msgstr ""
 
-msgid "in context."
-msgstr ""
-
 #, python-format
 msgid "is not running: %(what)s exited"
 msgstr ""
@@ -16553,9 +17003,6 @@ msgstr ""
 msgid "km"
 msgstr ""
 
-msgid "label"
-msgstr ""
-
 msgid "left"
 msgstr ""
 
@@ -16566,6 +17013,9 @@ msgid "liked"
 msgstr ""
 
 msgid "liked back"
+msgstr ""
+
+msgid "liked your post"
 msgstr ""
 
 msgid "likes left"
@@ -16623,6 +17073,9 @@ msgid "name, city, intent, bio, interest"
 msgstr ""
 
 msgid "never"
+msgstr ""
+
+msgid "no opinion scale is selected"
 msgstr ""
 
 msgid "none published"
@@ -16729,6 +17182,9 @@ msgstr ""
 msgid "reported a failure to the coordinator"
 msgstr ""
 
+msgid "reposted your post"
+msgstr ""
+
 #, python-format
 msgid "round %(h)s"
 msgstr ""
@@ -16782,6 +17238,9 @@ msgid "symlink"
 msgstr ""
 
 msgid "the content is not available"
+msgstr ""
+
+msgid "the value is not a number"
 msgstr ""
 
 msgid "the web interface of this experiment is not active"

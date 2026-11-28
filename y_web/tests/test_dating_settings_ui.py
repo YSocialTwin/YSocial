@@ -8,6 +8,11 @@ from y_web.src.dating import client_config as dcc
 from y_web.src.dating import server_settings as srv
 from y_web.src.dating import settings_ui as ui
 from y_web.src.system.path_utils import get_external_repo_dir
+from y_web.tests._platform_repos import (
+    core_and_platform_loader,
+    platform_template,
+    requires_platform,
+)
 
 REPO = get_external_repo_dir("YDating")
 pytestmark = [
@@ -100,9 +105,7 @@ def test_sections_render():
 
     from y_web.tests.test_dating_settings import ROOT
 
-    env = jinja2.Environment(
-        loader=jinja2.FileSystemLoader(str(ROOT / "y_web" / "templates"))
-    )
+    env = jinja2.Environment(loader=core_and_platform_loader())
     env.globals["_"] = lambda s, **kw: s
     layout = ui.layout(
         dcc.form_fields(REPO),
@@ -113,7 +116,7 @@ def test_sections_render():
     values = dcc.values_for_form(REPO, None, True, False)
     values["recsys_default"] = "hybrid"
     tpl = env.from_string(
-        "{% from 'admin/_dating_fields.html' import dating_sections %}"
+        "{% from '@dating/admin/_dating_fields.html' import dating_sections %}"
         "{{ dating_sections(sections, values, 7) }}"
     )
     html = tpl.render(sections=layout, values=values)
@@ -133,9 +136,7 @@ def _env():
 
     from y_web.tests.test_dating_settings import ROOT
 
-    env = jinja2.Environment(
-        loader=jinja2.FileSystemLoader(str(ROOT / "y_web" / "templates"))
-    )
+    env = jinja2.Environment(loader=core_and_platform_loader())
     env.globals["_"] = lambda s, **kw: s
     return env
 
@@ -191,7 +192,7 @@ def test_a_box_posts_only_its_own_settings():
     layout = ui.layout(dcc.form_fields(REPO), ui.CLIENT_SECTIONS)
     values = dcc.values_for_form(REPO)
     tpl = _env().from_string(
-        "{% from 'admin/_dating_fields.html' import dating_box %}"
+        "{% from '@dating/admin/_dating_fields.html' import dating_box %}"
         "{{ dating_box(s, values, 7, '/admin/update_dating_client/3', False) }}"
     )
     swipe = next(s for s in layout if s["id"] == "swipe")
@@ -248,7 +249,7 @@ def test_a_restarted_client_runs_what_is_left(app, tmp_path):
     import json
 
     from y_web import db
-    from y_web.src.hpc.client import _set_dating_run_length
+    from y_web.src.hpc.client import _write_client_run_length
     from y_web.src.models import Client, Client_Execution
 
     path = tmp_path / "client_c-p.json"
@@ -263,32 +264,32 @@ def test_a_restarted_client_runs_what_is_left(app, tmp_path):
         db.session.add(ex)
         db.session.commit()
 
-        _set_dating_run_length(str(path), cli)
+        _write_client_run_length(str(path), cli)
         assert (
             json.loads(path.read_text())["num_days"] == 3
         )  # first start: the whole length
 
         ex.last_active_day, ex.last_active_hour = 2, 24  # day 2 finished
         db.session.commit()
-        _set_dating_run_length(str(path), cli)
+        _write_client_run_length(str(path), cli)
         assert json.loads(path.read_text())["num_days"] == 1
 
         cli.days = 5  # extended by two days
         db.session.commit()
-        _set_dating_run_length(str(path), cli)
+        _write_client_run_length(str(path), cli)
         assert json.loads(path.read_text())["num_days"] == 3
 
         ex.last_active_day, ex.last_active_hour = 5, 24  # everything done
         db.session.commit()
         with pytest.raises(RuntimeError):
-            _set_dating_run_length(str(path), cli)
+            _write_client_run_length(str(path), cli)
 
 
 def test_an_extended_forum_client_runs_the_days_it_lacks(app, tmp_path):
     import json
 
     from y_web import db
-    from y_web.src.hpc.client import _set_dating_run_length
+    from y_web.src.hpc.client import _write_client_run_length
     from y_web.src.models import Client, Client_Execution
 
     path = tmp_path / "client_dsd.json"
@@ -310,14 +311,14 @@ def test_an_extended_forum_client_runs_the_days_it_lacks(app, tmp_path):
         )
         db.session.commit()
 
-        _set_dating_run_length(str(path), cli, unlimited_value=0)
+        _write_client_run_length(str(path), cli, unlimited_value=0)
         written = json.loads(path.read_text())
         assert written["num_days"] == 3  # one of four already run
         assert written["simulation"] == {"name": "x"}  # keys the forum schema rejects
 
         cli.days = -1  # until stopped: YForum reads 0 so
         db.session.commit()
-        _set_dating_run_length(str(path), cli, unlimited_value=0)
+        _write_client_run_length(str(path), cli, unlimited_value=0)
         assert json.loads(path.read_text())["num_days"] == 0
 
 
@@ -335,6 +336,7 @@ def test_extending_a_completed_client_reopens_it():
     assert _reopen_completed_execution(ex, -1)
 
 
+@requires_platform("YForum")
 def test_extension_adds_no_duration_keys_to_a_forum_client_file():
     from y_web.routes.admin.sub.clients._execution import (
         _sync_duration_fields_in_client_config,
@@ -350,9 +352,7 @@ def test_advanced_parameters_sit_in_a_closed_panel():
 
     from y_web.tests.test_dating_settings import ROOT
 
-    env = jinja2.Environment(
-        loader=jinja2.FileSystemLoader(str(ROOT / "y_web" / "templates"))
-    )
+    env = jinja2.Environment(loader=core_and_platform_loader())
     env.globals["_"] = lambda s, **kw: s
     layout = ui.layout(
         dcc.form_fields(REPO),
@@ -364,7 +364,7 @@ def test_advanced_parameters_sit_in_a_closed_panel():
     values = dcc.values_for_form(REPO, None, True, False)
     values["recsys_default"] = "random"
     tpl = env.from_string(
-        "{% from 'admin/_dating_fields.html' import dating_sections %}"
+        "{% from '@dating/admin/_dating_fields.html' import dating_sections %}"
         "{{ dating_sections(sections, values, 7) }}"
     )
     html = tpl.render(sections=layout, values=values)
@@ -374,12 +374,7 @@ def test_advanced_parameters_sit_in_a_closed_panel():
 
 
 def test_the_experiment_settings_page_is_one_form_with_tabs():
-    source = (
-        __import__("pathlib").Path(__file__).resolve().parents[1]
-        / "templates"
-        / "admin"
-        / "dating_settings.html"
-    ).read_text(encoding="utf-8")
+    source = platform_template("YDating", "admin/dating_settings.html")
     assert source.count("<form ") == 1  # one Save for the whole page
     for tab in ("recommender", "rules", "chats"):
         assert f'data-panel="{tab}"' in source
@@ -396,12 +391,10 @@ def test_the_image_model_is_a_choice_of_small_models_or_any_id():
     assert item["widget"] == "diffusion_model" and not item["advanced"]
     ids = [m for m, _ in item["diffusion_models"]]
     assert ids[0] == "segmind/tiny-sd" and "stabilityai/sd-turbo" in ids
-    env = jinja2.Environment(
-        loader=jinja2.FileSystemLoader(str(ROOT / "y_web" / "templates"))
-    )
+    env = jinja2.Environment(loader=core_and_platform_loader())
     env.globals["_"] = lambda s, **kw: s
     tpl = env.from_string(
-        "{% from 'admin/_dating_fields.html' import dating_control %}"
+        "{% from '@dating/admin/_dating_fields.html' import dating_control %}"
         "{{ dating_control(item, values) }}"
     )
     known = tpl.render(item=item, values={f.path: "segmind/tiny-sd"})

@@ -80,9 +80,16 @@ def test_agents_dashboard_strings_are_translated(agents_app, msgid, expected):
 
 
 def test_recommender_descriptions_follow_the_interface_language(agents_app):
-    from y_web.routes.social.helpers import _RECSYS_DESCRIPTIONS
+    from types import SimpleNamespace
 
-    english = _RECSYS_DESCRIPTIONS["ReverseChronoPopularity"]
+    from y_web.platforms import registry
+
+    recsys = registry.human_recsys(
+        SimpleNamespace(platform_type="microblogging", simulator_type="Standard")
+    )
+    if recsys is None:
+        pytest.skip("the microblogging platform is not installed")
+    english = recsys.describe("ReverseChronoPopularity")
     with agents_app.test_request_context("/", headers={"Accept-Language": "it"}):
         italian = i18n.gettext(english)
     assert italian != english and italian.startswith("Post di altri utenti")
@@ -97,8 +104,9 @@ def test_plugin_sidebar_texts_are_translated(agents_app):
     with agents_app.test_request_context("/", headers={"Accept-Language": "it"}):
         assert localize_text("training_modules", "Training") == "Formazione"
         assert localize_text("training_modules", "Modules") == "Moduli"
-        assert localize_text("training_modules", "Design") == "Progettazione"
-        assert localize_text("training_modules", "Results") == "Risultati"
+        assert localize_text("training_modules", "Analysis") == "Analisi"
+        assert localize_text("training_modules", "Settings") == "Impostazioni"
+        assert localize_text("training_modules", "Guide") == "Guida"
 
 
 def test_admin_sidebar_label_is_short_in_italian(agents_app):

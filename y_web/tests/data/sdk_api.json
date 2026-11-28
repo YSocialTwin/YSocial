@@ -1,0 +1,378 @@
+{
+  "names": {
+    "COMMON_FRONTEND_CAPABILITIES": {
+      "kind": "value"
+    },
+    "CreationRules": {
+      "kind": "class"
+    },
+    "FederationTraits": {
+      "kind": "class"
+    },
+    "FieldGroup": {
+      "kind": "class"
+    },
+    "FormSectionError": {
+      "kind": "class"
+    },
+    "FrontendSetting": {
+      "kind": "class"
+    },
+    "GatewayLaunch": {
+      "kind": "class"
+    },
+    "GatewayPaths": {
+      "kind": "class"
+    },
+    "HPC": {
+      "kind": "value"
+    },
+    "HpcClientForm": {
+      "kind": "class"
+    },
+    "HumanGatewayError": {
+      "kind": "class"
+    },
+    "HumanGatewayTraits": {
+      "kind": "class"
+    },
+    "HumanRecsysTraits": {
+      "kind": "class"
+    },
+    "N_": {
+      "kind": "function",
+      "signature": "(message)"
+    },
+    "PLATFORM_API": {
+      "kind": "value"
+    },
+    "PlatformConfigError": {
+      "kind": "class"
+    },
+    "PlatformProvider": {
+      "kind": "class"
+    },
+    "STANDARD": {
+      "kind": "value"
+    },
+    "ServerConfigRequest": {
+      "kind": "class"
+    },
+    "StandardRuntime": {
+      "kind": "class"
+    },
+    "agents": {
+      "kind": "module",
+      "members": {
+        "delete_pictures_of": "(agent_ids: \"'Iterable[int]'\") -> \"'int'\"",
+        "picture_of_username": "(username: \"'Any'\") -> \"'str'\"",
+        "random_cover_image_url": "() -> 'str'",
+        "summarize_agent_custom_features_bulk": "(agent_ids: \"'Iterable[int]'\") -> \"'dict[int, dict]'\""
+      }
+    },
+    "commons": {
+      "kind": "module",
+      "members": {}
+    },
+    "content": {
+      "kind": "module",
+      "members": {
+        "extract_article_info": "(url)",
+        "normalize_hashtag": "(tag)",
+        "process_reddit_post": "(text, allow_legacy_blankline_title=True)",
+        "split_title_and_body": "(text, allow_legacy_blankline_title=True)",
+        "strip_tags": "(html)",
+        "toxicity": "(text, username, post_id, db)",
+        "vader_sentiment": "(text)"
+      }
+    },
+    "federation": {
+      "kind": "module",
+      "members": {
+        "confirm_account": "(fed, user_id, member) -> \"'bool'\"",
+        "population_added": "(exp_id, population_id) -> \"'list'\""
+      }
+    },
+    "feeds": {
+      "kind": "module",
+      "members": {
+        "default_feed_limits": "() -> 'dict'",
+        "normalize_image_feed_item": "(item)",
+        "normalize_image_feeds_payload": "(feeds)",
+        "normalize_rss_feed_item": "(item)",
+        "normalize_subreddit_input": "(value)",
+        "parse_admin_feed_metadata": "(feed_url, feed_content)",
+        "parse_required_feed_limit": "(form_key, cast, label, minimum=None)",
+        "read_feed_with_headers": "(feed_url)",
+        "unwrap_media_url": "(url)"
+      }
+    },
+    "fixed_recsys": {
+      "kind": "module",
+      "members": {
+        "canonical": "(mode)",
+        "fixed_name": "(mode)",
+        "fixed_posts": "(mode, page, per_page, make_pagination)",
+        "fixed_recsys_names": "()",
+        "is_fixed_mode": "(mode)",
+        "ordered_post_ids": "(name)"
+      }
+    },
+    "gettext": {
+      "kind": "function",
+      "signature": "(message, **variables)"
+    },
+    "interview": {
+      "kind": "module",
+      "members": {
+        "build_facts_snapshot": "(*, exp: \"'Optional[Exps]'\" = None, agent_user_id: \"'Any'\", admin_text: \"'str'\", top_posts_limit: \"'int'\" = 3, recent_comments_limit: \"'int'\" = 5, query_hits_limit: \"'int'\" = 5) -> \"'Dict[str, Any]'\"",
+        "build_memory_snapshot": "(exp: \"'Exps'\", *, run_id: \"'Optional[str]'\", agent_user_id: \"'int'\", memory_mode: \"'Optional[str]'\" = None, query_text: \"'Optional[str]'\" = None) -> \"'Dict[str, Any]'\"",
+        "build_persona_snapshot": "(user: \"'User_mgmt'\", interests: \"'List[str]'\", exp: \"'Exps'\") -> \"'str'\"",
+        "detect_run_id_from_server_log": "(exp: \"'Exps'\", *, agent_user_id: \"'Optional[int]'\" = None, probe_memory_coverage: \"'bool'\" = True) -> \"'Dict[str, Any]'\"",
+        "ensure_experiment_db_bind": "(exp: \"'Exps'\") -> \"'bool'\"",
+        "ensure_experiment_server_db_binding": "(exp: \"'Exps'\") -> \"'Dict[str, Any]'\"",
+        "format_facts_pack": "(snapshot: \"'Dict[str, Any]'\", *, max_chars: \"'int'\" = 3500) -> \"'str'\"",
+        "format_memory_pack": "(snapshot: \"'Dict[str, Any]'\", *, max_chars: \"'int'\" = 4500, language: \"'Optional[str]'\" = None) -> \"'str'\"",
+        "generate_reply": "(*, model: \"'str'\", base_url: \"'str'\", api_key: \"'str'\", temperature: \"'float'\", max_tokens: \"'int'\", system_message: \"'str'\", user_message: \"'str'\") -> \"'str'\"",
+        "get_top_interests_for_user": "(user_id: \"'Any'\", *, window_rounds: \"'int'\" = 50, limit: \"'int'\" = 10) -> \"'List[str]'\"",
+        "memory_server_unavailable": "(db_binding: \"'Optional[Dict[str, Any]]'\") -> \"'bool'\"",
+        "resolve_interview_profile_pic": "(user: \"'User_mgmt'\", exp: \"'Exps'\") -> \"'str'\"",
+        "resolve_llm_backend": "(*, backend_mode: \"'str'\", exp: \"'Exps'\", agent_user: \"'User_mgmt'\", admin_user: \"'Admin_users'\") -> \"'Tuple[str, str, str, str, float, int]'\"",
+        "sanitize_interview_reply": "(reply: \"'str'\", *, facts_snapshot: \"'Dict[str, Any]'\", memory_snapshot: \"'Dict[str, Any]'\", strict_no_inference: \"'bool'\", language: \"'Optional[str]'\" = None) -> \"'Tuple[str, Dict[str, Any]]'\""
+      }
+    },
+    "models": {
+      "kind": "module",
+      "members": {}
+    },
+    "routes": {
+      "kind": "module",
+      "members": {
+        "blueprint": "(name: 'str', url_prefix: 'str' = '') -> 'Any'",
+        "shared_blueprint_names": "() -> 'frozenset'",
+        "shared_blueprints": "() -> 'list'"
+      }
+    },
+    "runtime": {
+      "kind": "module",
+      "members": {
+        "build_hpc_runtime_client_id": "(exp_folder: 'str', client_name: 'str') -> 'str'",
+        "build_subprocess_env": "(extra: 'Optional[Dict[str, str]]' = None) -> 'Dict[str, str]'",
+        "describe_client_failure": "(execution_log_path: 'Optional[str]') -> 'Optional[Dict[str, Any]]'",
+        "detect_env_handler": "()",
+        "dispatch_platform_event": "(app, exp_id: \"'int'\", event: \"'str'\", payload: \"'dict'\") -> \"'int'\"",
+        "exit_messages": "()",
+        "get_external_repo_dir": "(repo_name)",
+        "get_hpc_platform": "(platform_type) -> \"'HpcPlatform'\"",
+        "get_writable_path": "(relative_path='')",
+        "is_vllm_installed": "()",
+        "python_command": "() -> 'list'",
+        "remaining_days": "(total_days: 'int', last_day: 'int', last_slot: 'int', slots_per_day: 'int') -> 'int'",
+        "rewrite_server_config": "(new_folder: 'str', new_exp_name: 'str', new_db_uri: 'str', new_data_path: 'str') -> 'None'",
+        "runtime_installed_and_visible": "(repo_key: \"'str'\", admin_user) -> \"'bool'\"",
+        "set_duration": "(config: 'Dict[str, Any]', days: 'int') -> 'Dict[str, Any]'",
+        "wait_for_hpc_server_ready": "(exp_folder: 'str', timeout_seconds: 'int' = 180) -> 'None'"
+      }
+    },
+    "services": {
+      "kind": "module",
+      "members": {
+        "client_execution": "(client: 'Any') -> 'Any'",
+        "database_type": "() -> 'str'",
+        "db_session": "() -> 'Any'",
+        "ensure_experiment_schema": "(uri: 'str') -> 'None'",
+        "experiment_bind_key": "(exp_id: 'int') -> 'str'",
+        "experiment_folder": "(experiment: 'Any') -> 'str'",
+        "experiment_name_taken": "(name: 'str') -> 'bool'",
+        "generate_hpc_server_config": "(**options: 'Any') -> 'dict'",
+        "hpc_experiment_folder": "(experiment: 'Any') -> 'str'",
+        "register_uploaded_hpc_experiment": "(*, name: 'str', uid: 'str', platform_type: 'str', exp_group: 'str', port: 'int', prompt_language: 'Any' = None, host: 'str' = '127.0.0.1') -> 'Any'",
+        "set_client_run_length": "(client_config: 'str', client: 'Any', unlimited_value: 'int' = -1) -> 'None'",
+        "suggested_port": "() -> 'Optional[int]'",
+        "sync_client_duration": "(client_config: 'str', client: 'Any') -> 'Optional[int]'",
+        "writable_path": "(relative_path: 'str' = '') -> 'str'",
+        "write_prompt_pack": "(name: 'str', destination: 'Any', language: 'Optional[str]' = None) -> 'None'"
+      }
+    },
+    "social": {
+      "kind": "module",
+      "members": {
+        "active_modules_context": "(exp_id: \"'int'\") -> \"'list[dict]'\"",
+        "augment_text": "(text, exp_id)",
+        "build_thread_tree": "(root_id, post_to_data, parent_lookup)",
+        "content_recsys_info": "(recsys_type, ui=None, recsys=None)",
+        "ensure_experiment_user": "(experiment: \"'Exps'\", *, account_id=None, **kwargs)",
+        "experiment_db_bind": "(exp_id)",
+        "experiment_memory_enabled": "(exp_id)",
+        "feed_memory_enabled": "(exp_id)",
+        "get_adhoc_agent_badge": "(user) -> 'Optional[str]'",
+        "get_author_type_badge": "(user) -> 'str'",
+        "get_avatars_dir": "() -> 'str'",
+        "get_db_bind_key_for_exp": "(exp_id)",
+        "get_discussions": "(posts, username, page, exp_id, exp_user_id=None)",
+        "get_elicited_emotions": "(post_id)",
+        "get_experiment_engine_uri": "(experiment: \"'Exps'\") -> \"'Optional[str]'\"",
+        "get_posts_associated_to_emotion": "(emotion_id, page, per_page=10, current_user=None, exp_id=None)",
+        "get_posts_associated_to_hashtags": "(hashtag_id, page, per_page=10, current_user=None, exp_id=None)",
+        "get_posts_associated_to_interest": "(interest_id, page, per_page=10, current_user=None, exp_id=None)",
+        "get_report_count": "(post_id)",
+        "get_safe_profile_pic": "(username, is_page=0)",
+        "get_topics": "(post_id, user_id)",
+        "get_trending_emotions": "(limit=10, window=120)",
+        "get_trending_hashtags": "(limit=10, window=120)",
+        "get_trending_topics": "(limit=10, window=120)",
+        "get_unanswered_mentions": "(username, exp_id=None)",
+        "get_user_friends": "(user_id, limit=12, page=1)",
+        "get_user_recent_posts": "(user_id, page, per_page=10, mode='rf', current_user=None, exp_id=None)",
+        "hidden_author_ids_for_viewer": "(exp_id, viewer_user_id)",
+        "hidden_post_ids_in_thread": "(post_records, hidden_author_ids)",
+        "is_admin": "(username)",
+        "logged_user": "()",
+        "maybe_update_fb_interests": "(exp_id, exp_user, post_id, interaction_type)",
+        "open_experiment_session": "(experiment: \"'Exps'\")",
+        "origin_community": "(source_id) -> 'str'",
+        "register_experiment_database": "(app, exp_id, db_name)"
+      }
+    },
+    "template_name": {
+      "kind": "function",
+      "signature": "(platform_key: 'str', name: 'str') -> 'str'"
+    },
+    "web": {
+      "kind": "module",
+      "members": {
+        "allocate_topics_by_percentage": "(topics, topic_percentages)",
+        "apply_opinion_distributions_to_population": "(context)",
+        "apply_population_attributes_to_client_config": "(config, population_id)",
+        "apply_structured_features_to_agent_payload": "(agent_payload: \"'dict'\", structured: \"'dict'\")",
+        "build_client_creation_context": "(idexp, recsys_mode)",
+        "build_hourly_activity_chart_series": "(activity)",
+        "check_privileges": "(username)",
+        "choose_active_experiment": "(experiments)",
+        "client_config_path_for_platform": "(exp_dir: \"'str'\", exp, client_name: \"'str'\", population_name: \"'str'\") -> \"'str'\"",
+        "collect_population_agent_attributes": "(population_id)",
+        "current_admin_user_or_none": "()",
+        "current_experiment_id": "()",
+        "experiment_configuration_update_required": "(experiment)",
+        "experiment_details_page": "(exp_id)",
+        "experiment_uses_llm_agents": "(experiment)",
+        "extract_llm_names_from_population_payload": "(agents_payload)",
+        "get_client_population_pages": "(client)",
+        "get_database_type": "()",
+        "get_db_type": "()",
+        "get_experiment_folder": "(base_dir, experiment, db_type)",
+        "get_experiment_folder_name": "(experiment)",
+        "get_llm_models": "(llm_url=None, api_key=None, raise_on_auth_error=False)",
+        "hpc_prompts_filename": "(experiment) -> 'str'",
+        "invalidate_opinion_evolution_cache_for_experiment": "(exp_id)",
+        "llm_backend_status": "()",
+        "load_feed_experiment_context": "(uid, require_manage=True)",
+        "load_ui_settings": "(exp_id: 'int') -> 'dict'",
+        "log_telemetry_event": "(user, data)",
+        "memory_enabled_for_client_creation": "(experiment)",
+        "mode_view": "(pattern, mode)",
+        "opinion_configuration_internal": "(idexp, expected_mode)",
+        "opinion_dynamics_enabled_for_client_creation": "(experiment)",
+        "persist_non_hpc_opinion_dynamics": "(context)",
+        "provider_of": "(experiment)",
+        "provider_template": "(platform_or_experiment, name: 'str') -> 'str'",
+        "read_feed_health": "(experiment, experiment_dir)",
+        "read_json_if_exists": "(path)",
+        "redirect_to_clients_page": "(experiment, current_endpoint)",
+        "redirect_to_details_page": "(experiment, current_endpoint, uid)",
+        "resolve_opinion_submission_context": "(expected_mode)",
+        "sync_initial_standard_opinions_to_experiment_db": "(context)",
+        "unique_population_name": "(base_name)",
+        "update_client_llm_internal": "(uid, expected_mode)",
+        "update_client_simulation_internal": "(uid, expected_mode)",
+        "update_recsys_internal": "(uid, expected_mode)",
+        "user_can_manage_experiment": "(admin_user, experiment)",
+        "user_can_view_experiment": "(admin_user, experiment)"
+      }
+    }
+  },
+  "platform_api": "1.6",
+  "provider_hooks": {
+    "after_follow_url": "(self, exp_id: 'int', referrer: 'str') -> 'Optional[str]'",
+    "after_hpc_server_started": "(self, exp: 'Any') -> 'None'",
+    "after_opinion_distribution_saved": "(self, context: 'dict') -> 'None'",
+    "agent_form_context": "(self) -> 'dict'",
+    "agent_form_ext": "(self, form: 'Mapping[str, Any]', admin_user: 'Any') -> 'dict'",
+    "agent_form_features": "(self, form: 'Mapping[str, Any]', admin_user: 'Any', entries: 'List[dict]') -> 'List[dict]'",
+    "agent_payload_ext": "(self, agent_payload: 'Mapping[str, Any]') -> 'list'",
+    "agent_resource_cards": "(self) -> 'List[dict]'",
+    "annotation_problem": "(self, experiment: 'Any', label: 'str') -> 'str'",
+    "apply_client_switches": "(self, client_config: 'dict', **switches: 'Any') -> 'bool'",
+    "apply_experiment_switches": "(self, config: 'dict', original: 'Mapping[str, Any]', **switches: 'Any') -> 'bool'",
+    "apply_stress_reward_settings": "(self, config: 'dict', stress_reward_config: 'Mapping[str, Any]') -> 'bool'",
+    "attach_routes": "(self) -> 'None'",
+    "bind_database": "(self, app: 'Any', exp_id: 'int', db_name: 'str') -> 'bool'",
+    "blueprints": "(self) -> 'List[Any]'",
+    "carries_population_fields": "(self, population: 'Any') -> 'bool'",
+    "clear_run_artifacts": "(self, exp_folder: 'str') -> 'Optional[Tuple[int, List[str]]]'",
+    "client_details_page": "(self, simulator_type: 'str') -> 'str'",
+    "client_mode": "(self, simulator_type: 'str') -> 'str'",
+    "client_state_files": "(self, exp_dir: 'Path', client: 'Any') -> 'List[Path]'",
+    "clients_page": "(self, simulator_type: 'str') -> 'str'",
+    "creation_rules": "(self, simulator_type: 'str') -> 'CreationRules'",
+    "default_avatar_url": "(self, user: 'Any') -> 'Optional[str]'",
+    "details_context": "(self, experiment: 'Any') -> 'dict'",
+    "discussion_community": "(self, article: 'Any', topics: 'Any') -> 'Optional[Mapping[str, Any]]'",
+    "ensure_database_schema": "(self, engine: 'Any', uri: 'Optional[str]' = None) -> 'bool'",
+    "entry_url": "(self, exp_id: 'int', user_id: 'int') -> 'Optional[str]'",
+    "experiment_prompt_pack": "(self, simulator_type: 'str') -> 'Tuple[str, str]'",
+    "extend_server_run": "(self, exp: 'Any', total_days: 'int') -> 'bool'",
+    "extra_runtime_availability": "(self) -> 'Mapping[str, bool]'",
+    "failure_reason": "(self, log_path: 'str') -> 'str'",
+    "feed_home_url": "(self, exp_id: 'int') -> 'Optional[str]'",
+    "feeds_context": "(self, experiment: 'Any', experiment_dir: 'str') -> 'Optional[dict]'",
+    "finish_hpc_client_config": "(self, config: 'dict', form: 'HpcClientForm', exp_dir: 'str', population_name: 'str') -> 'bool'",
+    "folder_clone": "(self) -> 'Optional[Tuple[Any, Any]]'",
+    "form_sections_available": "(self, admin_user: 'Any') -> 'bool'",
+    "hpc_agent_payload": "(self, payload: 'dict', agent: 'Any', ext_map: 'Mapping[str, Any]', *, is_page: 'bool' = False, normalize_recsys: 'bool' = True) -> 'None'",
+    "hpc_client_files": "(self, exp_folder: 'str', client: 'Any', population: 'Any') -> 'Tuple[str, str, str]'",
+    "hpc_client_sections": "(self, form: 'HpcClientForm') -> 'Optional[Tuple[dict, dict, dict]]'",
+    "hpc_server_config": "(self, request: 'ServerConfigRequest') -> 'dict'",
+    "import_uploaded_experiment": "(self, exp_dir: 'str', uid: 'str', exp_name_override: 'str', exp_group: 'str') -> 'Any'",
+    "interview_redirect": "(self, exp_id: 'int') -> 'str'",
+    "library": "(self, name: 'str') -> 'Any'",
+    "normalize_hpc_client_config": "(self, exp_folder: 'str', client_name: 'str', population_name: 'str', client_path: 'str') -> 'bool'",
+    "observer_url": "(self, exp_id: 'int') -> 'Optional[str]'",
+    "opinion_database_name": "(self, experiment: 'Any') -> 'Optional[str]'",
+    "opinion_mode": "(self, simulator_type: 'str') -> 'str'",
+    "owns_uploaded_folder": "(self, exp_dir: 'str') -> 'bool'",
+    "page_context": "(self, exp: 'Any', ui: 'Mapping[str, Any]') -> 'Optional[Mapping[str, Any]]'",
+    "participant_without_row": "(self, experiment: 'Any', user_id: 'Any', username: 'Any') -> 'Any'",
+    "persist_hpc_opinion_dynamics": "(self, context: 'dict') -> 'bool'",
+    "population_agent_ext": "(self, agent: 'Any', config: 'Optional[dict]', population: 'Any') -> 'Optional[list]'",
+    "population_file_name": "(self, population: 'Any') -> 'str'",
+    "population_form_config": "(self, form: 'Mapping[str, Any]', username_type: 'str', admin_user: 'Any') -> 'Optional[dict]'",
+    "prepare_hpc_client_files": "(self, exp_folder: 'str', client: 'Any', population: 'Any', client_config: 'str') -> 'None'",
+    "prepare_hpc_client_start": "(self, client_config: 'str', client: 'Any') -> 'None'",
+    "prepare_hpc_server": "(self, exp_folder: 'str') -> 'None'",
+    "profile_picture": "(self, user: 'Any') -> 'Optional[str]'",
+    "profile_picture_in": "(self, user: 'Any', exp_id: 'int') -> 'Optional[str]'",
+    "profile_redirect": "(self, exp: 'Any', user: 'Any', page: 'Any') -> 'Optional[str]'",
+    "prompt_pack_roots": "(self) -> 'Tuple[Path, ...]'",
+    "prompts_page": "(self, simulator_type: 'str') -> 'str'",
+    "register_blueprints": "(self, app: 'Any') -> 'None'",
+    "render_edit_profile": "(self, exp: 'Any', context: 'Mapping[str, Any]') -> 'Any'",
+    "render_interview": "(self, exp_id: 'int', context: 'dict') -> 'Any'",
+    "render_profile": "(self, exp: 'Any', context: 'Mapping[str, Any]') -> 'Any'",
+    "resolve_simulator": "(self, simulator_type: 'str', available: 'Mapping[str, bool]') -> 'Tuple[str, Optional[str]]'",
+    "rounds_per_day": "(self, exp: 'Any') -> 'Optional[int]'",
+    "serves": "(self, simulator_type: 'Any') -> 'bool'",
+    "slots_per_day": "(self, exp_folder: 'str') -> 'int'",
+    "snapshot_for_download": "(self, folder: 'str', staging_dir: 'str') -> 'bool'",
+    "start_hpc_gateway": "(self, exp_folder: 'str') -> 'None'",
+    "stop_hpc_gateway": "(self, exp_folder: 'str') -> 'None'",
+    "stress_reward_enabled": "(self, experiment: 'Any', experiment_dir: 'str', for_settings: 'bool') -> 'Optional[bool]'",
+    "sync_hpc_run_length": "(self, client_config: 'str', client: 'Any') -> 'None'",
+    "tutorial_scripts": "(self) -> 'Tuple[str, ...]'",
+    "validate_before_start": "(self, exp: 'Any') -> 'Optional[str]'",
+    "validate_hpc_client": "(self, exp_folder: 'str', runtime_dir: 'str', client_config: 'str') -> 'bool'",
+    "validate_hpc_folder": "(self, exp_folder: 'str', runtime_dir: 'str') -> 'None'",
+    "viewer_user": "(self, experiment: 'Any') -> 'Any'",
+    "write_new_experiment_files": "(self, exp_dir: 'str', prompt_language: 'str') -> 'None'"
+  }
+}

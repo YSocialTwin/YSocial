@@ -3,6 +3,8 @@ from pathlib import Path
 
 import pytest
 
+from y_web.tests._platform_repos import forum_file, photo_file, platform_source
+
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 pytestmark = pytest.mark.unit
@@ -117,7 +119,7 @@ def test_hpc_server_config_generation_and_embedding_routes_support_memory():
     assert "This page is only available for Standard and Forum experiments." not in (
         helpers_source
     )
-    assert '"server_config.json"' in feeds_source
+    assert "server_config_file(" in feeds_source
 
 
 def test_forum_opinion_dynamics_is_not_forced_off_for_rule_based_runs():
@@ -155,14 +157,14 @@ def test_forum_experiments_always_require_configuration_box_for_lock_workflow():
 def test_stopped_experiments_allow_client_configuration_updates():
     template_paths = [
         str(_REPO_ROOT / "y_web/templates/admin/experiment_details.html"),
-        str(_REPO_ROOT / "y_web/templates/admin/experiment_details_forum.html"),
-        str(_REPO_ROOT / "y_web/templates/admin/experiment_details_photo.html"),
+        forum_file("y_web/templates/admin/experiment_details_forum.html"),
+        str(photo_file("y_web/templates/admin/experiment_details_photo.html")),
     ]
 
     for template_path in template_paths:
         content = open(template_path, "r").read()
         if template_path.endswith("experiment_details_photo.html"):
-            assert "experiment_details_variant = 'photo'" in content
+            assert "'badge'" in content
             assert 'include "admin/experiment_details.html"' in content
         else:
             assert "experiment.running == 0" in content
@@ -182,7 +184,7 @@ def test_stopped_experiments_allow_rename_form_and_route():
         "r",
     ).read()
     forum_template = open(
-        str(_REPO_ROOT / "y_web/templates/admin/experiment_details_forum.html"),
+        forum_file("y_web/templates/admin/experiment_details_forum.html"),
         "r",
     ).read()
 
@@ -212,26 +214,44 @@ def test_new_experiment_form_supports_photo_sharing_platform():
         str(_REPO_ROOT / "y_web/static/assets/js/admin-settings.js"),
         "r",
     ).read()
-    crud_source = open(
-        str(_REPO_ROOT / "y_web/routes/admin/sub/experiments/_crud.py"),
-        "r",
-    ).read()
+    crud_source = platform_source("YPhotoSharing", "photo/server_config.py")
     data_source = open(
         str(_REPO_ROOT / "y_web/routes/admin/sub/experiments/_data.py"),
         "r",
     ).read()
 
-    assert 'value="photo_sharing"' in settings_template
-    assert "Photo Sharing (e.g., Instagram)" in settings_template
-    assert "photoSharingAvailable" in settings_js
-    assert 'platform_type == "photo_sharing"' in crud_source
-    assert 'simulator_type = "HPC"' in crud_source
-    assert "generate_photo_sharing_config(" in crud_source
+    # the menu is built from what the providers declare, and the form script follows it
+    from y_web.platforms import registry as menu_registry
+
+    entry = next(
+        e
+        for e in menu_registry.creation_menu({"photo_sharing": True})
+        if e["key"] == "photo_sharing"
+    )
+    assert entry["label"] == "Photo Sharing (e.g., Instagram)"
+    assert entry["hpc"] is True and entry["standard"] is None
+    assert "for platform in platform_menu" in settings_template
+    assert "platformMenu" in settings_js
+    # the platform forces the HPC runtime and writes its own server configuration
+    from y_web.platforms import registry
+
+    provider = registry.get("photo_sharing")
+    assert provider.resolve_simulator("Standard", {"photo_sharing": True}) == (
+        "HPC",
+        None,
+    )
+    assert "def generate_photo_sharing_config(" in crud_source
     assert '"server_name": "orchestrator_server"' in crud_source
     assert '"namespace": "yphotosharing"' in crud_source
     assert '"min_to_start": 1' in crud_source
-    assert '"prompts_ygram.json"' in crud_source
-    assert "experiment_details_photo.html" in data_source
+    assert registry.get("photo_sharing").prompt_pack == (
+        "prompts_ygram.json",
+        "prompts_ygram.json",
+    )
+    assert (
+        provider.details_template
+        == "@photo_sharing/admin/experiment_details_photo.html"
+    )
 
 
 def test_client_details_pages_expose_editable_simulation_and_action_fields():
@@ -240,7 +260,7 @@ def test_client_details_pages_expose_editable_simulation_and_action_fields():
         "r",
     ).read()
     forum_template = open(
-        str(_REPO_ROOT / "y_web/templates/admin/client_details_forum.html"),
+        forum_file("y_web/templates/admin/client_details_forum.html"),
         "r",
     ).read()
 
@@ -322,7 +342,7 @@ def test_hpc_recsys_updates_do_not_require_activation_when_config_exists():
     ).read()
 
     start = source.index("def _update_recsys_internal(uid, expected_mode):")
-    end = source.index('@clientsr.route("/admin/update_standard_recsys/<int:uid>"')
+    end = source.index('@clientsr.route("/admin/update_hpc_recsys/<int:uid>"')
     internal_source = source[start:end]
 
     assert "The experiment needs to be activated first." not in internal_source
@@ -370,7 +390,7 @@ def test_population_recsys_sync_rewrites_all_agents_in_place(tmp_path):
 def test_client_details_pages_expose_memory_and_archetype_editors():
     for template_path in [
         str(_REPO_ROOT / "y_web/templates/admin/client_details.html"),
-        str(_REPO_ROOT / "y_web/templates/admin/client_details_forum.html"),
+        forum_file("y_web/templates/admin/client_details_forum.html"),
         str(_REPO_ROOT / "y_web/templates/admin/client_details_hpc.html"),
     ]:
         content = open(template_path, "r").read()

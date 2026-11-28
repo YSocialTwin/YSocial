@@ -1,12 +1,12 @@
 """
 Common interaction routes (follow, share, react, delete, cancel_notification).
 
-These routes are shared across both microblogging and forum platforms.
+These routes are shared by the platforms.
 """
 
 import uuid
 
-from flask import flash, jsonify, redirect, request, url_for
+from flask import abort, flash, jsonify, redirect, request, url_for
 from flask_login import current_user, login_required
 from sqlalchemy import func, select
 from sqlalchemy.exc import OperationalError
@@ -14,8 +14,10 @@ from sqlalchemy.exc import OperationalError
 from y_web import db
 from y_web.i18n import gettext as _
 from y_web.routes.interactions._blueprint import user
+from y_web.routes.social.helpers import _load_ui_settings
+from y_web.src.commons.ordering import seq_or_id
+from y_web.src.content.reaction_counts import reaction_is_isolated
 from y_web.src.experiment.helpers import open_experiment_session
-from y_web.src.forum.ordering import seq_or_id
 from y_web.src.models import (
     Follow,
     Mentions,
@@ -26,43 +28,22 @@ from y_web.src.models import (
     Rounds,
     User_mgmt,
 )
-from y_web.src.recsys.content_recsys import (
-    _normalize_content_recsys_mode,
-    _update_filter_bubble_interests,
-)
 
 
 def _maybe_update_fb_interests(exp_id, exp_user, post_id, interaction_type):
     """
-    If the user is using FilterBubble mode, update their topic interests.
-    Silently no-ops when not applicable (wrong mode, missing engine, etc.).
+    Let the recommender of the person learn from the interaction (a mode may adapt to what they do).
+
+    The platform of the experiment owns the recommenders (``provider.human_recsys``); this silently does nothing when
+    it has none, when the mode does not learn or when anything is missing: the interaction is never blocked.
     """
     try:
-        if (
-            _normalize_content_recsys_mode(getattr(exp_user, "recsys_type", ""))
-            != "FilterBubble"
-        ):
-            return
-        from flask import current_app
+        from y_web.platforms import registry
 
-        exp_engine = db.engines.get("db_exp")
-        if exp_engine is None:
-            exp_engine = db.get_engine(current_app, bind="db_exp")
-        from y_web.routes.social.helpers import _load_ui_settings
-
-        settings = _load_ui_settings(exp_id)
-        try:
-            learning_rate = float(settings.get("filter_bubble_lr", 0.05))
-        except (TypeError, ValueError):
-            learning_rate = 0.05
-        learning_rate = max(0.0, min(1.0, learning_rate))
-        _update_filter_bubble_interests(
-            user_id=exp_user.id,
-            post_id=post_id,
-            interaction_type=interaction_type,
-            exp_engine=exp_engine,
-            lr=learning_rate,
-        )
+        recsys = registry.human_recsys(exp_id)
+        learn = getattr(recsys, "on_interaction", None)
+        if learn is not None:
+            learn(exp_id, exp_user, post_id, interaction_type)
     except Exception:
         pass
 
@@ -135,8 +116,9 @@ def _build_follow_payload(*, exp, source_user_id, target_user_id, action, round_
         "round": round_id,
     }
     simulator_type = str(getattr(exp, "simulator_type", "") or "").strip().upper()
-    platform_type = str(getattr(exp, "platform_type", "") or "").strip().lower()
-    if simulator_type == "HPC" or platform_type == "photo_sharing":
+    from y_web.platforms import registry
+
+    if simulator_type == "HPC" or registry.resolve(exp).uuid_follow_ids:
         follow_kwargs["id"] = str(uuid.uuid4())
     return follow_kwargs
 
@@ -174,7 +156,7 @@ def follow(exp_id, user_id, follower_id):
                 session.query(User_mgmt).filter_by(username=acting_username).first()
             )
             if acting_user is None and acting_username:
-                # Keep the photo experiment consistent with the other platforms:
+                # Keep the experiment consistent with the other platforms:
                 # the logged-in participant must exist in the experiment DB
                 # before we record social actions for them.
                 try:
@@ -241,30 +223,15 @@ def follow(exp_id, user_id, follower_id):
             db.session.add(new_follow)
             db.session.commit()
 
+        from y_web.platforms import registry
+
         target_referrer = request.referrer or ""
-        if "/photo/suggestions" in target_referrer:
-            return redirect(
-                url_for(
-                    "main.photo_feed",
-                    exp_id=exp_id,
-                    user_id="all",
-                    timeline="feed",
-                    mode="rf",
-                    page=1,
-                    tab="for_you",
-                )
-            )
+        provider = registry.resolve(exp)
         return redirect(
-            target_referrer
-            or url_for(
-                "main.photo_feed",
-                exp_id=exp_id,
-                user_id="all",
-                timeline="feed",
-                mode="rf",
-                page=1,
-                tab="for_you",
-            )
+            provider.after_follow_url(exp_id, target_referrer)
+            or target_referrer
+            or provider.feed_home_url(exp_id)
+            or "/"
         )
     finally:
         if session is not None:
@@ -299,6 +266,16 @@ def federation_crosspost_suggest(exp_id):
         return jsonify({"texts": {}})
 
 
+def _interaction_allowed(ui, action) -> bool:
+    """Whether the experiment's frontend settings leave the interaction open (``action``: like / dislike)."""
+    if not ui.get("interactions_enabled", True):
+        return False
+    key = {"like": "interaction_like", "dislike": "interaction_dislike"}.get(
+        str(action or "").lower()
+    )
+    return bool(ui.get(key, True)) if key else True
+
+
 @user.route("/<int:exp_id>/share_content")
 @login_required
 def share_content(exp_id):
@@ -313,6 +290,10 @@ def share_content(exp_id):
     Returns:
         Redirect to referrer page
     """
+    ui = _load_ui_settings(exp_id)
+    if not (ui.get("interactions_enabled", True) and ui.get("interaction_share", True)):
+        abort(403)
+
     # Get experiment user (not admin user)
     exp_user = db.session.scalars(
         select(User_mgmt).filter_by(username=current_user.username)
@@ -329,18 +310,26 @@ def share_content(exp_id):
     post_id = request.args.get("post_id")
 
     # World Simulation (F8): an enrolled person who picked other platforms shares through the runtime gateway
+    from y_web.platforms import registry
     from y_web.src.federation import human_outbox as _ho
+    from y_web.src.models import Exps
 
+    _share_exp = db.session.get(Exps, int(exp_id))
     _requested = _ho.requested_members(request.args.getlist("crosspost"))
-    if _requested and post_id:
+    if _requested and post_id and registry.resolve(_share_exp).crosspost_on_share:
         _comment = request.args.get("comment") or ""
         _sent = _ho.try_deliver(
             exp_id,
             current_user,
             _requested,
             _comment,
-            lambda t: _ho.micro_share(post_id, _comment, t),
-            only="microblogging",
+            lambda t: _ho.build_action(
+                _share_exp,
+                _share_exp.platform_type,
+                _comment,
+                t,
+                post_id=post_id,
+            ),
         )
         if _sent is not None:
             if not _sent:
@@ -421,6 +410,10 @@ def react(exp_id):
     post_id = request.args.get("post_id")
     action = request.args.get("action")
 
+    ui = _load_ui_settings(exp_id)
+    if not _interaction_allowed(ui, action):
+        return {"message": "This interaction is switched off", "status": 403}, 403
+
     # Get experiment user (not admin user)
     exp_user = db.session.scalars(
         select(User_mgmt).filter_by(username=current_user.username)
@@ -475,9 +468,9 @@ def react(exp_id):
             db.session.add(reaction)
             db.session.commit()
 
-    # update the reaction count of the post
+    # update the reaction count of the post (not for the reactions kept apart: they must not move its popularity)
     post = db.session.scalars(select(Post).filter_by(id=post_id)).first()
-    if post is not None:
+    if post is not None and not reaction_is_isolated(exp_user_id):
         post.reaction_count += 1
         db.session.commit()
 
@@ -651,11 +644,12 @@ def federation_repost_targets(exp_id):
 def federation_repost(exp_id):
     """Repost something of this platform on other platforms of the World Simulation as the logged-in person.
 
-    JSON: ``members`` (the destinations), ``post_id`` (the item reposted), ``text`` (its words) and, for the forum,
-    ``community``. The gateway only creates an item on the origin platform with ``crosspost_to``, so the repost also shows
+    JSON: ``members`` (the destinations), ``post_id`` (the item reposted), ``text`` (its words) and, for platforms with
+    communities, ``community``. The gateway only creates an item on the origin platform with ``crosspost_to``, so the repost also shows
     on the person's profile here. The destinations are recomputed server side (never trusted from the page).
     """
     from y_web.src.federation import human_outbox as _ho
+    from y_web.src.federation import traits
     from y_web.src.models import Exps
 
     payload = request.get_json(silent=True) or {}
@@ -666,7 +660,7 @@ def federation_repost(exp_id):
 
     text = str(payload.get("text") or "").strip()
     post_id = payload.get("post_id")
-    if post_id is not None and ctx.platform_type in ("forum", "microblogging"):
+    if post_id is not None and traits.local_kind(ctx.platform_type) == "post":
         try:
             source = db.session.get(Post, int(post_id))
         except (TypeError, ValueError):
@@ -680,21 +674,14 @@ def federation_repost(exp_id):
 
     platform = ctx.platform_type
     exp = db.session.get(Exps, int(exp_id))
-    if platform == "forum":
-        community = _ho.forum_community(exp, payload.get("community"))
-        build = lambda t: _ho.forum_post(text, t, community)  # noqa: E731
-    elif platform == "microblogging":
-        build = (  # noqa: E731
-            (lambda t: _ho.micro_share(post_id, text, t))
-            if post_id
-            else (lambda t: _ho.micro_post(text, t))
-        )
-    elif platform == "photo_sharing" and post_id:
-        build = lambda t: _ho.photo_share(post_id, text, t)  # noqa: E731
-    elif platform == "instant_messaging":
-        build = lambda t: _ho.im_action("post", t, text=text)  # noqa: E731
-    else:
+    community = _ho.community_of(exp, platform, payload.get("community"))
+    if _ho.build_action(exp, platform, text, [], post_id=post_id) is None:
         return jsonify({"ok": False, "code": "unsupported"}), 400
+
+    def build(t):
+        return _ho.build_action(
+            exp, platform, text, t, post_id=post_id, community=community
+        )
 
     sent = _ho.try_deliver(exp_id, current_user, members, text, build)
     if sent is None:

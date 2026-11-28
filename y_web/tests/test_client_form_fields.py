@@ -10,6 +10,8 @@ from unittest.mock import Mock, patch
 
 import pytest
 
+from y_web.tests._platform_repos import forum_file, microblogging_file, photo_file
+
 pytestmark = pytest.mark.integration
 
 
@@ -188,13 +190,21 @@ class TestClientFormFields:
     def test_follow_back_field_is_wired_in_all_client_forms(self):
         templates = [
             str(_REPO_ROOT / "y_web/templates/admin/clients.html"),
-            str(_REPO_ROOT / "y_web/templates/admin/clients_forum.html"),
+            forum_file("y_web/templates/admin/clients_forum.html"),
             str(_REPO_ROOT / "y_web/templates/admin/clients_hpc.html"),
         ]
-        crud_source = open(
-            str(_REPO_ROOT / "y_web/routes/admin/sub/clients/_crud.py"),
-            "r",
-        ).read()
+        crud_source = (
+            open(
+                str(_REPO_ROOT / "y_web/routes/admin/sub/clients/_crud.py"),
+                "r",
+            ).read()
+            + open(
+                microblogging_file(
+                    "y_web/routes/admin/sub/clients/_standard_create.py"
+                ),
+                "r",
+            ).read()
+        )
 
         for template_path in templates:
             template_source = open(template_path, "r").read()
@@ -247,7 +257,7 @@ class TestClientFormFields:
     def test_hpc_and_photo_llm_backend_selector_is_fixed_to_llm_service(self):
         templates = [
             str(_REPO_ROOT / "y_web/templates/admin/clients_hpc.html"),
-            str(_REPO_ROOT / "y_web/templates/admin/clients_photo.html"),
+            str(photo_file("y_web/templates/admin/clients_photo.html")),
         ]
 
         for template_path in templates:

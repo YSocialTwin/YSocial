@@ -22,6 +22,8 @@ from requests import post
 from sklearn.utils import deprecated
 
 from y_web import db
+from y_web.platforms import registry
+from y_web.platforms.base import STANDARD
 from y_web.src.models import (
     Client_Execution,
     Exps,
@@ -53,15 +55,25 @@ from y_web.src.system.path_utils import (
 _local_terminate_process = _terminate_process
 
 
+def _server_repo_of(exp) -> str:
+    """Folder of the repository whose server serves the experiment (declared by its platform)."""
+    provider = registry.for_experiment(exp)
+    return provider.server_label if provider else ""
+
+
+def _server_repo(platform_type):
+    """Repository of the Standard server of a platform (for the messages that tell what to install)."""
+    runtime = registry.resolve(platform_type, STANDARD).standard_runtime
+    return runtime.server_repo if runtime is not None else "the server"
+
+
 def _resolve_server_runtime_paths(base_path, platform_type):
     """Resolve the server package directory and entry script for a platform."""
-    if platform_type == "microblogging":
-        server_dir = resolve_external_repo(base_path, "YServer")
-    elif platform_type == "forum":
-        server_dir = resolve_external_repo(base_path, "YServerReddit")
-    else:
+    runtime = registry.resolve(platform_type, STANDARD).standard_runtime
+    if runtime is None:
         raise NotImplementedError(f"Unsupported platform {platform_type}")
-    return server_dir, os.path.join(server_dir, "y_server_run.py")
+    server_dir = resolve_external_repo(base_path, runtime.server_repo)
+    return server_dir, os.path.join(server_dir, runtime.server_script)
 
 
 def _ensure_image_post_module_in_config(config_path):
@@ -79,7 +91,7 @@ def _ensure_image_post_module_in_config(config_path):
     platform_type = str(config.get("platform_type") or "").strip().lower()
     changed = False
 
-    if platform_type == "forum":
+    if "image_post" in registry.resolve(platform_type, STANDARD).server_modules:
         if "image" in modules and "image_post" not in modules:
             modules = [*modules, "image_post"]
             changed = True
@@ -440,11 +452,9 @@ def _update_server_port_in_configs(exp, new_port):
                                 json.dump(client_config, f, indent=4)
 
                             print(f"Watchdog: Updated {item} with new port")
-                        if getattr(exp, "platform_type", "") in {
-                            "microblogging",
-                            "forum",
-                            "hpc",
-                        } and isinstance(server_config.get("stress_reward"), dict):
+                        if registry.syncs_stress_reward(
+                            getattr(exp, "platform_type", "")
+                        ) and isinstance(server_config.get("stress_reward"), dict):
                             desired_sr = deepcopy(server_config["stress_reward"])
                             desired_sr["enabled"] = bool(
                                 server_config["stress_reward"].get("enabled", False)
@@ -515,7 +525,7 @@ def get_server_process_status(exp_id):
 
 def start_server(exp):
     """
-    Start the y_server using subprocess.Popen.
+    Start the platform server using subprocess.Popen.
 
     This function launches a server process for an experiment. For PostgreSQL databases,
     it uses gunicorn WSGI server. For SQLite databases, it uses the standard Python
@@ -530,7 +540,7 @@ def start_server(exp):
     """
     # Get base path - this will be bundle location when frozen, repo root otherwise
     base_path = get_base_path()
-    yserver_path = base_path
+    engine_path = base_path
 
     # Get writable path for experiments directory
     writable_base = get_writable_path()
@@ -550,7 +560,7 @@ def start_server(exp):
         config = os.path.join(y_web_dir, "experiments", uid, "config_server.json")
 
     server_dir, script_path = _resolve_server_runtime_paths(
-        yserver_path, exp.platform_type
+        engine_path, exp.platform_type
     )
 
     # Validate that script_path exists (skip check for PyInstaller bundles)
@@ -565,7 +575,7 @@ def start_server(exp):
     ):
         raise FileNotFoundError(
             f"Server script not found: {script_path}\n"
-            f"Please ensure YServer is cloned under external/YServer.\n"
+            f"Please ensure {_server_repo(exp.platform_type)} is cloned under external/{_server_repo(exp.platform_type)}.\n"
             f"You can install or update it from the Admin > Plugins panel."
         )
 
@@ -690,6 +700,8 @@ def start_server(exp):
                 config,
                 "--platform",
                 exp.platform_type,
+                "--server-repo",
+                _server_repo_of(exp),
             ]
         elif (
             isinstance(python_cmd, str)
@@ -725,7 +737,6 @@ def start_server(exp):
             {
                 "YSERVER_CONFIG": config,
                 "YSERVER_LOG_FILE": str(Path(config).parent / "_server.log"),
-                "Y_SERVER_SUBPROCESS": "1",
                 "Y_SOCIAL_SUBPROCESS": "1",
             }
         )
@@ -824,6 +835,8 @@ def start_server(exp):
                 config,
                 "--platform",
                 exp.platform_type,
+                "--server-repo",
+                _server_repo_of(exp),
             ]
         elif (
             isinstance(python_cmd, str)
@@ -843,7 +856,6 @@ def start_server(exp):
         env = build_subprocess_env(
             {
                 "YSERVER_LOG_FILE": str(log_dir / "_server.log"),
-                "Y_SERVER_SUBPROCESS": "1",
                 "Y_SOCIAL_SUBPROCESS": "1",
             }
         )

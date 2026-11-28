@@ -8,6 +8,8 @@ import subprocess
 
 import pytest
 
+from y_web.tests._platform_repos import moved_template_path
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 ADMIN = ROOT / "templates/admin"
 JS = ROOT / "static/assets/js"
@@ -46,13 +48,17 @@ def _registry():
     node = shutil.which("node")
     if not node:
         pytest.skip("node is not available")
+    # the core's steps plus those the installed platforms add (``PlatformProvider.tutorial_scripts``)
+    scripts = [JS / "admin-pages-tutorial.js"] + sorted(
+        (ROOT.parent / "external").glob("*/ysocial_platform/static/js/tutorials.js")
+    )
     script = (
         "global.window={};const fs=require('fs');"
-        "eval(fs.readFileSync(process.argv[1],'utf8'));"
+        "process.argv.slice(1).forEach(function(f){eval(fs.readFileSync(f,'utf8'))});"
         "console.log(JSON.stringify({pages:window.YS_PAGE_TUTORIALS,fallback:window.YS_PAGE_TUTORIAL_FALLBACK}))"
     )
     out = subprocess.run(
-        [node, "-e", script, str(JS / "admin-pages-tutorial.js")],
+        [node, "-e", script, *map(str, scripts)],
         capture_output=True,
         text=True,
         check=True,
@@ -81,7 +87,12 @@ def test_registry_selectors_exist_in_their_templates():
             page == "prompts_forum"
         ):  # wrapper: it includes prompts.html, which carries the markers
             continue
-        src = (ADMIN / f"{page}.html").read_text(encoding="utf-8")
+        path = ADMIN / f"{page}.html"
+        if not path.exists():  # a page of a platform, now in its repository
+            path = moved_template_path(f"admin/{page}.html")
+            if path is None:
+                continue
+        src = path.read_text(encoding="utf-8")
         assert f'data-tutorial-page="{page}"' in src
         for step in steps:
             selector = step["selector"]

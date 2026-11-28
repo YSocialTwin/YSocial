@@ -1,5 +1,5 @@
 """
-Common/profile routes for both microblogging and forum platforms.
+Common/profile routes shared by the platforms (a platform shows its own page through the provider hooks).
 
 Routes: index, profile, profile_logged, edit_profile, update_profile_data,
         update_password.
@@ -11,6 +11,7 @@ import os
 import uuid as _uuid
 
 from flask import (
+    abort,
     current_app,
     flash,
     jsonify,
@@ -28,14 +29,14 @@ from werkzeug.security import generate_password_hash
 
 from y_web import db
 from y_web.i18n import gettext as _
+from y_web.platforms import registry as platforms
+from y_web.platforms.extension import provider_template
 from y_web.routes.admin.sub.experiments._frontend_settings import _load_recsys_options
 from y_web.routes.social._blueprint import main
 from y_web.routes.social.helpers import (
-    _forum_current_profile_pic,
-    _forum_logged_user,
-    _forum_memory_enabled,
-    _forum_profile_pic,
+    _experiment_memory_enabled,
     _load_ui_settings,
+    _logged_experiment_user,
     get_safe_profile_pic,
     is_admin,
 )
@@ -43,6 +44,7 @@ from y_web.src.agents.custom_features import (
     platform_agnostic_custom_features,
     summarize_agent_custom_features,
 )
+from y_web.src.commons.ordering import seq_or_id
 from y_web.src.content.cover_images import (
     DEFAULT_COVER_IMAGE_PATH,
     available_cover_image_urls,
@@ -60,7 +62,6 @@ from y_web.src.data_access import (
 )
 from y_web.src.experiment.helpers import get_experiment_uid_from_db_name
 from y_web.src.external_runtime.plugin_loader import active_modules_context
-from y_web.src.forum.ordering import seq_or_id
 from y_web.src.models import (
     Admin_users,
     Agent,
@@ -83,13 +84,15 @@ from y_web.src.models import (
     User_interest,
     User_mgmt,
 )
-from y_web.src.recsys import get_suggested_users
-from y_web.src.recsys.content_recsys import (
-    _normalize_content_recsys_mode,
-    is_supported_content_recsys_mode,
-)
 from y_web.src.system.avatars_store import get_avatars_dir
 from y_web.src.system.path_utils import get_writable_path
+
+
+def _landing_redirect(exp, user_id):
+    """Redirect to the page a participant lands on in this experiment, or ``None`` when its platform has none."""
+    provider = platforms.get(exp)
+    url = provider.entry_url(exp.idexp, user_id) if provider is not None else None
+    return redirect(url) if url else None
 
 
 def _latest_follow_action(*, follower_id, user_id):
@@ -104,11 +107,7 @@ def _latest_follow_action(*, follower_id, user_id):
 
 
 def _experiment_server_config(exp):
-    if not exp or getattr(exp, "platform_type", "") not in {
-        "forum",
-        "microblogging",
-        "photo_sharing",
-    }:
+    if not exp or not platforms.resolve(exp).reads_server_config:
         return {}
 
     uid = get_experiment_uid_from_db_name(
@@ -122,11 +121,7 @@ def _experiment_server_config(exp):
         "y_web",
         "experiments",
         str(uid),
-        (
-            "server_config.json"
-            if getattr(exp, "simulator_type", "Standard") == "HPC"
-            else "config_server.json"
-        ),
+        (platforms.server_config_file(exp)),
     )
     if not os.path.exists(config_path):
         return {}
@@ -139,11 +134,7 @@ def _experiment_server_config(exp):
 
 
 def _stress_reward_enabled_for_exp(exp):
-    if not exp or getattr(exp, "platform_type", "") not in {
-        "microblogging",
-        "forum",
-        "photo_sharing",
-    }:
+    if not exp or not platforms.resolve(exp).reads_server_config:
         return False
 
     config = _experiment_server_config(exp)
@@ -289,12 +280,9 @@ def index():
             except Exception:
                 pass  # Use fallback admin ID if query fails
 
-            if exp.platform_type == "microblogging":
-                return redirect(f"/{exp.idexp}/feed/{exp_user_id}/feed/rf/1")
-            elif exp.platform_type == "forum":
-                return redirect(f"/{exp.idexp}/rfeed/{exp_user_id}/rfeed/rf/1")
-            elif exp.platform_type == "photo_sharing":
-                return redirect(f"/{exp.idexp}/photo/feed/all/feed/rf/1")
+            landing = _landing_redirect(exp, exp_user_id)
+            if landing is not None:
+                return landing
     return render_template("login/login.html")
 
 
@@ -330,7 +318,7 @@ def profile_logged(exp_id, user_id, page=1, mode="recent"):
         select(User_mgmt).filter_by(username=current_user.username)
     ).first()
     if not logged_user:
-        if getattr(exp, "platform_type", "") == "forum":
+        if platforms.resolve(exp).accepts_account_id_login:
             logged_id = current_user.id
         else:
             flash(_("User not found in experiment"), "error")
@@ -354,8 +342,16 @@ def profile_logged(exp_id, user_id, page=1, mode="recent"):
         flash(_("User not found in experiment"), "error")
         return redirect(url_for("main.index"))
 
-    if getattr(exp, "platform_type", "") == "photo_sharing":
-        return redirect(f"/{exp_id}/photo/profile/{user.id}/recent/{page}")
+    shown_elsewhere = platforms.resolve(exp).profile_redirect(exp, user, page)
+    if shown_elsewhere:
+        return redirect(shown_elsewhere)
+
+    # ``show_profile_links`` off: the participant sees no link to anybody's profile, and typing the address of
+    # somebody else's profile does not work either (the own profile stays reachable)
+    if str(user.id) != str(logged_id) and not _load_ui_settings(exp_id).get(
+        "show_profile_links", True
+    ):
+        abort(403)
 
     is_following = (
         _latest_follow_action(follower_id=logged_id, user_id=user.id) == "follow"
@@ -420,9 +416,8 @@ def profile_logged(exp_id, user_id, page=1, mode="recent"):
     total_followers = count_followers(user.id)
     total_followee = count_followees(user.id)
 
-    if getattr(exp, "platform_type", "") == "forum":
-        profile_pic = _forum_profile_pic(user)
-    else:
+    profile_pic = platforms.resolve(exp).profile_picture(user)
+    if profile_pic is None:
         profile_pic = ""
         if user.is_page == 1:
             pg = db.session.scalars(select(Page).filter_by(name=user.username)).first()
@@ -513,51 +508,25 @@ def profile_logged(exp_id, user_id, page=1, mode="recent"):
         cover_image=cover_image,
     )
 
-    if getattr(exp, "platform_type", "") == "forum":
-        forum_logged_user = _forum_logged_user()
-        mention_user_id = forum_logged_user.id if forum_logged_user else None
-        forum_mentions = (
-            get_unanswered_mentions(mention_user_id) if mention_user_id else []
-        )
-        suggested_users = (
-            get_suggested_users(forum_logged_user.username, pages=False)
-            if forum_logged_user
-            else []
-        )
-        suggested_pages = (
-            get_suggested_users(forum_logged_user.username, pages=True)
-            if forum_logged_user
-            else []
-        )
-        forum_context = dict(common_context)
-        forum_context["mentions"] = forum_mentions
-        from y_web.src.forum.service import (
-            fetch_recent_active_communities,
-            fetch_user_communities,
-        )
+    own_page = platforms.resolve(exp).render_profile(
+        exp,
+        dict(
+            common_context=common_context,
+            user=user,
+            logged_id=logged_id,
+            profile_pic=profile_pic,
+        ),
+    )
+    if own_page is not None:
+        return own_page
 
-        forum_context["recent_communities"] = fetch_recent_active_communities()
-        forum_context["my_communities"] = (
-            fetch_user_communities(forum_logged_user.id) if forum_logged_user else []
-        )
-        return render_template(
-            "forum/profile.html",
-            profile_pic=_forum_current_profile_pic(exp_id, forum_logged_user),
-            viewed_profile_pic=profile_pic,
-            profile_pic_feed=_forum_current_profile_pic(exp_id, forum_logged_user),
-            profile_delete_inline=True,
-            feed_user_id=None,
-            timeline="profile",
-            sfollow=suggested_users,
-            spages=suggested_pages,
-            forum_memory_enabled=_forum_memory_enabled(exp_id),
-            can_follow_profile=str(user.id) != str(logged_id),
-            feed_type="new",
-            **forum_context,
-        )
-
+    provider = platforms.resolve(exp)
+    fallback = platforms.default()
+    template = provider.profile_template or (fallback and fallback.profile_template)
+    if not template:
+        abort(404)
     return render_template(
-        "microblogging/profile.html",
+        template,
         profile_pic=profile_pic,
         ui=_load_ui_settings(exp_id),
         frontend_adds_on_modules=active_modules_context(exp_id),
@@ -621,35 +590,21 @@ def edit_profile(exp_id, user_id):
     ]
 
     _exp_for_page = db.session.scalars(select(Exps).filter_by(idexp=exp_id)).first()
-    if getattr(_exp_for_page, "platform_type", "") == "forum":
-        # Forum: a user may only edit their own profile; no topics/opinions
-        # and no recommender selection on this platform.
-        if str(logged_id) != str(user_id):
-            return redirect(
-                url_for(
-                    "main.profile_logged",
-                    exp_id=exp_id,
-                    user_id=logged_id,
-                    mode="recent",
-                    page=1,
-                )
-            )
-        return render_template(
-            "forum/edit_profile.html",
+    own_page = platforms.resolve(_exp_for_page).render_edit_profile(
+        _exp_for_page,
+        dict(
             user=user,
             profile_pic=profile_pic,
             available_profile_pics=available_profile_pics,
-            cover_image=_get_user_cover_image(user.id),
             available_cover_images=available_cover_images,
-            is_page=user.is_page,
-            username=user.username,
-            user_id=user_id,
-            logged_username=current_user.username,
+            cover_image=_get_user_cover_image(user.id),
             logged_id=logged_id,
-            is_admin=is_admin(current_user.username),
+            user_id=user_id,
             exp_id=exp_id,
-            forum_memory_enabled=_forum_memory_enabled(exp_id),
-        )
+        ),
+    )
+    if own_page is not None:
+        return own_page
 
     # ── Topic/opinion data (same logic as onboarding GET) ─────────────────
     def _get_exp_engine_ep():
@@ -747,7 +702,7 @@ def edit_profile(exp_id, user_id):
         pass
 
     # Recsys options filtered by simulator_type for this experiment.
-    # Human users also get HumanOnly modes (e.g. FilterBubble/Personalized Feed).
+    # Human users also get the HumanOnly modes (the personalised feed).
     _exp = db.session.scalars(select(Exps).filter_by(idexp=exp_id)).first()
     _sim_type = (_exp.simulator_type or "Standard") if _exp else "Standard"
     _is_human_profile = getattr(user, "user_type", "agent") not in (
@@ -755,8 +710,12 @@ def edit_profile(exp_id, user_id):
         "bot",
     ) and not getattr(user, "is_page", 0)
     _recsys_opts = _load_recsys_options(_sim_type, include_human_only=_is_human_profile)
+    edit_template = platforms.resolve(_exp).edit_profile_template
+    if not edit_template:
+        abort(404)
     return render_template(
-        "microblogging/edit_profile.html",
+        edit_template,
+        ui=_load_ui_settings(exp_id),
         profile_topics_box=bool(
             _load_ui_settings(exp_id).get("profile_topics_box", True)
         ),
@@ -804,9 +763,10 @@ def update_profile_data(exp_id, user_id):
     user.leaning = request.form.get("leaning")
     user.education_level = request.form.get("education_level")
     requested_recsys = request.form.get("recsys_type")
-    if requested_recsys is not None:
-        canonical_recsys = _normalize_content_recsys_mode(requested_recsys)
-        if not is_supported_content_recsys_mode(canonical_recsys):
+    _recsys = platforms.human_recsys(exp_id)
+    if requested_recsys is not None and _recsys is not None:
+        canonical_recsys = _recsys.normalize(requested_recsys)
+        if not _recsys.is_supported(canonical_recsys):
             message = "Unsupported content recommendation system."
             if request.is_json or "application/json" in request.headers.get(
                 "Accept", ""
@@ -821,7 +781,7 @@ def update_profile_data(exp_id, user_id):
     if request.form.get("frecsys_type") is not None:
         user.frecsys_type = request.form.get("frecsys_type")
     user.age = int(request.form.get("age"))
-    # Forums have no picture/header fields: leave those untouched when absent.
+    # Some platforms have no picture/header fields: leave those untouched when absent.
     profile_pic = request.form.get("profile_pic")
     cover_image = request.form.get("cover_image")
     if "profile_pic" in request.form:
@@ -1112,12 +1072,9 @@ def onboarding(exp_id, user_id):
     ):
         exp_obj = db.session.scalars(select(Exps).filter_by(idexp=exp_id)).first()
         if exp_obj is not None:
-            if exp_obj.platform_type == "microblogging":
-                return redirect(f"/{exp_id}/feed/{user_id}/feed/rf/1")
-            elif exp_obj.platform_type == "forum":
-                return redirect(f"/{exp_id}/rfeed/{user_id}/rfeed/rf/1")
-            elif exp_obj.platform_type == "photo_sharing":
-                return redirect(f"/{exp_id}/photo/feed/all/feed/rf/1")
+            landing = _landing_redirect(exp_obj, user_id)
+            if landing is not None:
+                return landing
 
     # Profile picture
     profile_pic = ""
@@ -1514,11 +1471,52 @@ def save_onboarding(exp_id, user_id):
     if exp is None:
         return redirect("/")
 
-    if exp.platform_type == "microblogging":
-        return redirect(f"/{exp.idexp}/feed/{user_id_val}/feed/rf/1")
-    elif exp.platform_type == "forum":
-        return redirect(f"/{exp.idexp}/rfeed/{user_id_val}/rfeed/rf/1")
-    elif exp.platform_type == "photo_sharing":
-        return redirect(f"/{exp.idexp}/photo/feed/all/feed/rf/1")
-    else:
-        return redirect("/")
+    return _landing_redirect(exp, user_id_val) or redirect("/")
+
+
+@main.get("/<int:exp_id>/interview")
+@login_required
+def interview(exp_id):
+    """Interview page of an experiment; what it looks like is up to the platform of the experiment."""
+    admin_user = db.session.scalars(
+        select(Admin_users).filter_by(username=current_user.username)
+    ).first()
+    if not admin_user or admin_user.role not in {"admin", "researcher"}:
+        abort(403)
+
+    exp = db.session.scalars(select(Exps).filter_by(idexp=int(exp_id))).first()
+    if not exp:
+        abort(404)
+    provider = platforms.get(exp)
+    if provider is None or not provider.has_interview:
+        abort(404)
+    if not _experiment_memory_enabled(exp_id):
+        flash(
+            _(
+                "Interview is unavailable because memory is disabled for this experiment."
+            )
+        )
+        return redirect(provider.interview_redirect(exp_id))
+
+    exp_user = db.session.scalars(
+        select(User_mgmt).filter_by(username=current_user.username)
+    ).first()
+    logged_id = exp_user.id if exp_user else (getattr(current_user, "id", 0) or 0)
+
+    mentions = []
+    try:
+        mention_username = exp_user.username if exp_user else current_user.username
+        mentions = get_unanswered_mentions(mention_username)
+    except Exception:
+        mentions = []
+
+    return provider.render_interview(
+        exp_id,
+        {
+            "logged_username": current_user.username,
+            "logged_id": logged_id,
+            "mentions": mentions,
+            "is_admin": is_admin(current_user.username),
+            "exp_id": exp_id,
+        },
+    )

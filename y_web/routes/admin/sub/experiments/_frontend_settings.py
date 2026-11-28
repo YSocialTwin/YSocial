@@ -2,9 +2,9 @@
 Frontend Settings admin route.
 
 Allows administrators to configure UI parameters per experiment of any
-supported platform (microblogging, forum, photo sharing); the panel shows only
+supported platform; the panel shows only
 the settings that exist in the chosen platform's templates (see
-``PLATFORM_CAPABILITIES``).
+``frontend_capabilities`` of each platform provider).
 Settings are stored in ExpFrontendSettings (one JSON row per experiment).
 
 Also serves the generic, repo_key-parameterized "frontend plugin suite"
@@ -23,116 +23,20 @@ from sqlalchemy import select
 from y_web import db
 from y_web.i18n import N_, available_languages
 from y_web.i18n import gettext as _
+from y_web.platforms import registry
 from y_web.src.models import ExpFrontendSettings, Exps
 from y_web.src.models.config import Content_Recsys, Follow_Recsys
 from y_web.src.system.miscellanea import check_privileges
 
 from ._blueprint import experiments
 
+
 # ------------------------------------------------------------------
 # Supported platforms and what each one's templates actually offer
 # ------------------------------------------------------------------
-SUPPORTED_PLATFORMS = (
-    "microblogging",
-    "forum",
-    "photo_sharing",
-    "instant_messaging",
-    "dating",
-)
-PLATFORM_LABELS = {
-    "microblogging": N_("Microblogging"),
-    "forum": N_("Forum"),
-    "photo_sharing": N_("Photo sharing"),
-    "instant_messaging": N_("Instant messaging"),
-    "dating": N_("Dating"),
-}
-
-_COMMON_CAPABILITIES = {
-    "interaction_post",
-    "interaction_comment",
-    "interaction_like",
-    "show_post_time",
-    "posts_per_page",
-    # the interface language is resolved for every platform (y_web.i18n)
-    "language",
-    "language_switch_allowed",
-}
-
-# Controls that only exist on one platform: microblogging ("everything" otherwise)
-# must not offer them, because nothing in its templates reads them.
-MICROBLOGGING_EXCLUDED_CAPABILITIES = {
-    "default_forum_feed_type",  # forum feed ordering
-    "default_photo_feed_tab",  # photo-sharing home tab
-}
-
-# Settings each platform's templates honour. Anything not listed is hidden
-# in the admin panel for that platform (it would be a switch wired to nothing).
-PLATFORM_CAPABILITIES = {
-    "microblogging": None,  # everything
-    "forum": _COMMON_CAPABILITIES
-    | {
-        "interaction_dislike",  # downvote
-        "notifications_menu",
-        "annotations_enabled",
-        "annotation_emotions",
-        "annotation_topics",
-        "default_forum_feed_type",
-    },
-    "photo_sharing": _COMMON_CAPABILITIES
-    | {
-        "show_suggested_friends",  # "Suggestions for you" rail
-        "show_recsys_info",
-        "show_annotation_stats",
-        "interaction_share",
-        "annotation_agent_type",
-        "default_photo_feed_tab",
-    },
-    "instant_messaging": _COMMON_CAPABILITIES
-    | {
-        "interactions_enabled",
-        "interaction_share",  # forwarding
-        "notifications_menu",
-        "annotations_enabled",  # topics, sentiment, toxicity and emotion chips on messages
-        "annotation_topics",
-        "annotation_sentiment",
-        "annotation_toxicity",
-        "annotation_emotions",
-        "annotation_agent_type",  # agent / human badge on messages
-        "annotation_author_type",
-        "profile_topics_box",
-        "infinite_scroll_enabled",
-        "im_show_forward_origin",
-        "im_show_reactions",
-        "im_show_member_roles",
-        "im_default_view",
-        "im_allow_time_travel",
-        "im_public_observer_enabled",
-        "im_participant_mode_enabled",
-        "im_participant_notice",
-        "im_participant_poll_seconds",
-    },
-    "dating": {
-        "language",
-        "language_switch_allowed",
-        "dating_allow_time_travel",
-        "dating_public_observer_enabled",
-        "dating_participant_mode_enabled",
-        "dating_participant_notice",
-        "dating_poll_seconds",
-    },
-}
-
-# Platform-specific feed orderings that replace the microblogging recommenders.
-FORUM_FEED_TYPES = [
-    {"name": "new", "label": N_("New")},
-    {"name": "hot", "label": N_("Hot")},
-    {"name": "top", "label": N_("Top")},
-    {"name": "most_commented", "label": N_("Most commented")},
-]
-PHOTO_FEED_TABS = [
-    {"name": "for_you", "label": N_("For you (recommended)")},
-    {"name": "follower", "label": N_("Following")},
-]
+def supported_platforms():
+    """Platform types that have frontend settings, in menu order."""
+    return tuple(registry.keys())
 
 
 def _localized_options(items):
@@ -145,49 +49,67 @@ def _localized_options(items):
 
 
 def _localized_platform_label(value):
-    text = PLATFORM_LABELS[value]  # declared with N_ above
+    text = registry.resolve(value).label  # declared with N_ in the provider
     return _(text)
+
+
+def _declared_keys(platform_type) -> frozenset:
+    return frozenset(setting.key for setting in declared_settings(platform_type))
+
+
+def _frontend_wording(platform_type: str) -> dict:
+    """What the page words differently for this platform, as its provider declares it (translated here)."""
+    provider = registry.get(platform_type)
+    if provider is None:
+        return {}
+    return {
+        "labels": {
+            key: [_(label), _(hint)]
+            for key, (label, hint) in provider.frontend_labels.items()
+        },
+        "annotations_hint": (
+            _(provider.frontend_annotations_hint)
+            if provider.frontend_annotations_hint
+            else ""
+        ),
+        "standard_feed": provider.standard_feed,
+        "infinite_scroll": provider.infinite_scroll,
+    }
 
 
 def capabilities_for(platform_type: str):
     """Sorted list of setting keys the platform supports, or ``None`` for all."""
-    caps = PLATFORM_CAPABILITIES.get(platform_type)
-    return None if caps is None else sorted(caps)
+    provider = registry.get(platform_type)
+    caps = provider.frontend_capabilities if provider else None
+    if caps is None:
+        return None
+    return sorted(set(caps) | _declared_keys(platform_type))
 
 
 def excluded_capabilities_for(platform_type: str):
     """Setting keys to hide for a platform that otherwise offers everything."""
-    if PLATFORM_CAPABILITIES.get(platform_type, 0) is None:
-        # the chat and dating page controls ("im_*", "dating_*") belong to those platforms only
-        own = {
-            key
-            for caps in (
-                PLATFORM_CAPABILITIES["instant_messaging"],
-                PLATFORM_CAPABILITIES["dating"],
-            )
-            for key in caps
-            if key.startswith(("im_", "dating_"))
-        }
-        return sorted(MICROBLOGGING_EXCLUDED_CAPABILITIES | own)
-    return []
+    provider = registry.get(platform_type)
+    if provider is None or provider.frontend_capabilities is not None:
+        return []
+    # the settings that only some other platform's pages read
+    own = _declared_keys(platform_type)
+    others = set()
+    for other in registry.providers():
+        if other.key == platform_type:
+            continue
+        others |= set(other.frontend_exclusive_settings)
+        others |= _declared_keys(other.key)
+    return sorted(others - own)
 
 
 # ------------------------------------------------------------------
 # Default settings: one source shared with the participant pages
 # ------------------------------------------------------------------
-from y_web.src.experiment.frontend_defaults import DEFAULT_SETTINGS  # noqa: E402
-
-_ENUM_SETTINGS = {
-    "default_forum_feed_type": {item["name"] for item in FORUM_FEED_TYPES},
-    "default_photo_feed_tab": {item["name"] for item in PHOTO_FEED_TABS},
-    "im_default_view": {"latest", "start"},
-}
-
-# integer settings with a server-side range: (low, high)
-_INT_RANGES = {
-    "im_participant_poll_seconds": (1, 60),
-    "dating_poll_seconds": (1, 60),
-}
+from y_web.src.experiment.frontend_defaults import (  # noqa: E402
+    DEFAULT_SETTINGS,
+    declared_settings,
+    defaults_for,
+)
 
 
 def _language_choices() -> set:
@@ -198,16 +120,41 @@ def _language_choices() -> set:
 
 
 def _load_settings(exp_id: int) -> dict:
+    exp = db.session.get(Exps, exp_id)
+    defaults = defaults_for(exp.platform_type if exp else None)
     row = db.session.get(ExpFrontendSettings, exp_id)
     if row is None:
-        return dict(DEFAULT_SETTINGS)
+        return defaults
     try:
         loaded = json.loads(row.settings_json or "{}")
     except Exception:
         loaded = {}
-    merged = dict(DEFAULT_SETTINGS)
+    merged = dict(defaults)
     merged.update(loaded)
     return merged
+
+
+def _platform_setting_specs(platform_type) -> list:
+    """What the page needs to show and read the settings the platform owns (labels translated for this request)."""
+    return [
+        {
+            "key": setting.key,
+            "type": _setting_type(setting.default),
+            "default": setting.default,
+            "choices": _localized_options(setting.choices),
+        }
+        for setting in declared_settings(platform_type)
+    ]
+
+
+def _setting_type(default) -> str:
+    if isinstance(default, bool):
+        return "bool"
+    if isinstance(default, int):
+        return "int"
+    if isinstance(default, float):
+        return "float"
+    return "str"
 
 
 # Labels and categories of the recommender systems come from the database seed
@@ -271,7 +218,7 @@ def _load_recsys_options(
     Pass ``all_algorithms=True`` (admin configuration context) to return every
     row that has a non-empty ``enabled`` value, regardless of experiment type.
     Pass ``include_human_only=True`` to also include rows with enabled='HumanOnly'
-    (e.g. FilterBubble/Personalized Feed for human user profiles).
+    (the personalised feed of the human profiles).
     """
     is_hpc = (simulator_type or "").upper() == "HPC"
 
@@ -307,6 +254,41 @@ def _load_recsys_options(
     }
 
 
+def _platform_recsys_options(platform_type, options):
+    """``options`` (content/follow lists) narrowed to the recommenders of ``platform_type``.
+
+    Every provider declares its recommenders (``recsys_catalog``); the tables hold them all. A recommender declared
+    only by other platforms is hidden, one nobody declares (added by an administrator) stays, and a platform whose
+    catalogue builds on the Standard one (``recsys_includes_standard``) also gets the default platform's.
+    """
+    provider = registry.get(platform_type)
+    if provider is None:
+        return options
+
+    def names(prov, kind):
+        return {
+            str(r.get("name", "")).lower()
+            for r in prov.recsys_catalog
+            if r.get("kind", "content") == kind
+        }
+
+    result = {}
+    for kind, rows in options.items():
+        own = names(provider, kind)
+        if provider.recsys_includes_standard:
+            default = registry.default() if hasattr(registry, "default") else None
+            if default is not None:
+                own |= names(default, kind)
+        foreign = set()
+        for other in registry.all_providers():
+            if other.key == provider.key:
+                continue
+            foreign |= names(other, kind)
+        foreign -= own
+        result[kind] = [r for r in rows if str(r["name"]).lower() not in foreign]
+    return result
+
+
 # ------------------------------------------------------------------
 # GET /admin/frontend_settings  — page shell
 # ------------------------------------------------------------------
@@ -317,7 +299,7 @@ def frontend_settings():
 
     exps = db.session.scalars(
         select(Exps)
-        .filter(Exps.platform_type.in_(SUPPORTED_PLATFORMS))
+        .filter(Exps.platform_type.in_(supported_platforms()))
         .order_by(Exps.exp_name.asc())
     ).all()
 
@@ -335,7 +317,7 @@ def frontend_settings():
     platforms_json = json.dumps(
         [
             {"value": value, "label": _localized_platform_label(value)}
-            for value in SUPPORTED_PLATFORMS
+            for value in supported_platforms()
         ]
     )
 
@@ -389,6 +371,17 @@ def annotation_module_enabled(exp_id) -> bool:
         return False
 
 
+def _clamped(value, setting):
+    """``value`` inside the range its declaration gives (a bool never gets here)."""
+    if setting is None:
+        return value
+    if setting.minimum is not None:
+        value = max(type(value)(setting.minimum), value)
+    if setting.maximum is not None:
+        value = min(type(value)(setting.maximum), value)
+    return value
+
+
 # ------------------------------------------------------------------
 # GET /admin/frontend_settings/get_settings?exp_id=N  — JSON API
 # ------------------------------------------------------------------
@@ -402,7 +395,7 @@ def frontend_settings_get():
         return jsonify({"ok": False, "error": _("Missing exp_id")}), 400
 
     exp = db.session.get(Exps, exp_id)
-    if exp is None or exp.platform_type not in SUPPORTED_PLATFORMS:
+    if exp is None or exp.platform_type not in supported_platforms():
         return jsonify({"ok": False, "error": _("Experiment not found")}), 404
 
     return jsonify(
@@ -416,11 +409,14 @@ def frontend_settings_get():
             "simulator_type": exp.simulator_type or "Standard",
             "settings": _load_settings(exp_id),
             "annotation_module_enabled": annotation_module_enabled(exp_id),
-            "recsys_options": _load_recsys_options(
-                exp.simulator_type or "Standard", all_algorithms=True
+            "recsys_options": _platform_recsys_options(
+                exp.platform_type,
+                _load_recsys_options(
+                    exp.simulator_type or "Standard", all_algorithms=True
+                ),
             ),
-            "forum_feed_types": _localized_options(FORUM_FEED_TYPES),
-            "photo_feed_tabs": _localized_options(PHOTO_FEED_TABS),
+            "platform_settings": _platform_setting_specs(exp.platform_type),
+            **_frontend_wording(exp.platform_type),
         }
     )
 
@@ -441,13 +437,18 @@ def frontend_settings_save():
         return jsonify({"ok": False, "error": _("Missing exp_id")}), 400
 
     exp = db.session.get(Exps, exp_id)
-    if exp is None or exp.platform_type not in SUPPORTED_PLATFORMS:
+    if exp is None or exp.platform_type not in supported_platforms():
         return jsonify({"ok": False, "error": _("Experiment not found")}), 404
 
+    declared = {
+        setting.key: setting for setting in declared_settings(exp.platform_type)
+    }
+    table = defaults_for(exp.platform_type)
     safe = {}
-    for k, default in DEFAULT_SETTINGS.items():
+    for k, default in table.items():
         if k not in new_settings:
             continue
+        setting = declared.get(k)
         if isinstance(default, bool):
             safe[k] = bool(new_settings[k])
         elif isinstance(default, float):
@@ -455,21 +456,27 @@ def frontend_settings_save():
                 safe[k] = float(new_settings[k])
             except (TypeError, ValueError):
                 safe[k] = default
+            safe[k] = _clamped(safe[k], setting)
         elif isinstance(default, int):
             try:
                 safe[k] = int(new_settings[k])
             except (TypeError, ValueError):
                 safe[k] = default
-            if k in _INT_RANGES:
-                low, high = _INT_RANGES[k]
-                safe[k] = max(low, min(high, safe[k]))
+            safe[k] = _clamped(safe[k], setting)
         else:
-            # string settings (recsys names, sort mode…)
+            # string settings (recsys names, sort mode...)
             value = str(new_settings[k])
-            allowed = _language_choices() if k == "language" else _ENUM_SETTINGS.get(k)
+            if k == "language":
+                allowed = _language_choices()
+            elif setting is not None and setting.choices:
+                allowed = {item["name"] for item in setting.choices}
+            else:
+                allowed = None
             safe[k] = value if allowed is None or value in allowed else default
-            if k in ("im_participant_notice", "dating_participant_notice"):
-                safe[k] = value.strip()[:4000]
+            if setting is not None and setting.strip:
+                safe[k] = safe[k].strip()
+            if setting is not None and setting.max_length:
+                safe[k] = safe[k][: setting.max_length]
 
     if safe.get("show_annotation_stats") and not annotation_module_enabled(exp_id):
         safe["show_annotation_stats"] = (
@@ -568,7 +575,7 @@ def frontend_plugin_suite_settings_get(repo_key):
         return jsonify({"ok": False, "error": _("Missing exp_id")}), 400
 
     exp = db.session.get(Exps, exp_id)
-    if exp is None or exp.platform_type not in SUPPORTED_PLATFORMS:
+    if exp is None or exp.platform_type not in supported_platforms():
         return jsonify({"ok": False, "error": _("Experiment not found")}), 404
 
     from y_web.src.external_runtime.frontend_plugins import (
@@ -628,10 +635,10 @@ def frontend_plugin_suite_settings_get(repo_key):
                 "status": _frontend_plugin_module_status(manifest, row),
                 "manifest_errors": manifest.get("errors") or [],
                 # Modules declare the platforms they work on; one that says
-                # nothing is a microblogging-only module (its original scope).
-                "platforms": manifest.get("platforms") or ["microblogging"],
+                # nothing is a default-platform-only module (its original scope).
+                "platforms": manifest.get("platforms") or [registry.default_key()],
                 "supported": exp.platform_type
-                in (manifest.get("platforms") or ["microblogging"]),
+                in (manifest.get("platforms") or [registry.default_key()]),
             }
         )
 
@@ -687,7 +694,7 @@ def frontend_plugin_suite_settings_save(repo_key):
         return jsonify({"ok": False, "error": _("Missing exp_id or module_id")}), 400
 
     exp = db.session.get(Exps, exp_id)
-    if exp is None or exp.platform_type not in SUPPORTED_PLATFORMS:
+    if exp is None or exp.platform_type not in supported_platforms():
         return jsonify({"ok": False, "error": _("Experiment not found")}), 404
 
     from y_web.src.external_runtime.frontend_plugins import (
@@ -714,7 +721,7 @@ def frontend_plugin_suite_settings_save(repo_key):
             break
     if manifest is None:
         return jsonify({"ok": False, "error": _("Unknown module")}), 404
-    if exp.platform_type not in (manifest.get("platforms") or ["microblogging"]):
+    if exp.platform_type not in (manifest.get("platforms") or [registry.default_key()]):
         return (
             jsonify(
                 {

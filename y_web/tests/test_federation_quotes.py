@@ -155,17 +155,28 @@ def test_the_block_is_escaped_and_empty_without_a_quote():
 @pytest.mark.parametrize(
     "path",
     [
-        "microblogging/components/posts.html",
-        "microblogging/components/thread-post.html",
-        "forum/components/posts.html",
-        "forum/components/thread-post.html",
-        "photo/components/posts.html",
-        "im/_message.html",
+        "@microblogging/microblogging/components/posts.html",
+        "@microblogging/microblogging/components/thread-post.html",
+        "@forum/forum/components/posts.html",
+        "@forum/forum/components/thread-post.html",
+        "@photo_sharing/photo/components/posts.html",
+        "@instant_messaging/im/_message.html",
     ],
 )
 def test_the_views_call_the_helper(path):
-    with open(os.path.join(TEMPLATES, path)) as fh:
-        text = fh.read()
+    if path.startswith("@"):
+        from y_web.tests._platform_repos import platform_template
+
+        repo = {
+            "@forum": "YForum",
+            "@microblogging": "YSimulator",
+            "@instant_messaging": "YInstantMessaging",
+            "@photo_sharing": "YPhotoSharing",
+        }[path.split("/", 1)[0]]
+        text = platform_template(repo, path.split("/", 1)[1])
+    else:
+        with open(os.path.join(TEMPLATES, path)) as fh:
+            text = fh.read()
     assert "federation_quote_block(federation_quote(exp_id" in text
 
 

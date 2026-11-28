@@ -1,10 +1,10 @@
 """Federation hooks of the YWeb client loop (World Simulation).
 
 YWeb does not run `YClient.run_simulation`: `process_runner.run_simulation` and `agent_sampler.process_agent` drive the
-slots of the microblogging and forum clients. The federation hooks that `run_simulation` of the client packages applies
-(adopt_provisioned, filter_pool, scale_actions) are applied here, with the same functions of `y_client.federation`.
+slots of the Standard clients. The federation hooks that `run_simulation` of the client packages applies
+(adopt_provisioned, filter_pool, scale_actions) are applied here, with the same functions of the federation module the platform's client declares.
 
-Everything is a no-op, with no request and no random draw, when the client package has no `y_client.federation`, when
+Everything is a no-op, with no request and no random draw, when the client package has no federation module, when
 the federation is not enabled in this process (`federation.install` was not called or the section is off), or when a
 hook fails: the lists and numbers returned are then the ones received. The client module is imported when needed, never
 the SDK."""
@@ -14,10 +14,29 @@ import sys
 DEFAULT_ACTIVITY_PROFILE = "Always On"
 
 
+_FEDERATION_MODULE = (
+    None  # set by the client process from the platform's runtime declaration
+)
+
+
+def use_federation_module(name):
+    """Set the module of the client package in use that takes part in a World Simulation (``None``: it has none)."""
+    global _FEDERATION_MODULE
+    _FEDERATION_MODULE = name
+
+
 def federation_module():
-    """`y_client.federation` of the client package in use when the federation is on in this process, else None."""
+    """Federation module of the client package in use when the federation is on in this process, else None."""
+    if not _FEDERATION_MODULE:
+        return None
     try:
-        from y_client import federation
+        import importlib
+
+        package, _, name = _FEDERATION_MODULE.rpartition(".")
+        parent = importlib.import_module(package)
+        federation = getattr(parent, name, None) or importlib.import_module(
+            _FEDERATION_MODULE
+        )
     except Exception:  # noqa: BLE001 - this client package has no federation
         return None
     try:

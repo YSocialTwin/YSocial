@@ -385,6 +385,16 @@ def validate_backend_suite(repo_key: str) -> dict:
     info_payload, info_err = _load_json(spec.path / INFO_RELATIVE_PATH)
     if info_err:
         report["warnings"].append(f"meta/info.json: {info_err}")
+    else:
+        from y_web.src.external_runtime.requirements import (
+            info_requirement_problems,
+        )
+
+        requirement_errors, requirement_warnings = info_requirement_problems(
+            info_payload, app_version
+        )
+        report["errors"].extend(requirement_errors)
+        report["warnings"].extend(requirement_warnings)
 
     registry_payload, registry_err = _load_json(spec.path / REGISTRY_RELATIVE_PATH)
     if registry_err:
@@ -486,10 +496,20 @@ def _namespace_root_name(repo_key: str) -> str:
     return f"_ysocial_ext__{repo_key}"
 
 
+def _same_paths(paths, repo_path: Path) -> bool:
+    """Whether the namespace root already points at ``repo_path`` (a link to the folder counts as the folder)."""
+    try:
+        return [Path(p).resolve() for p in paths or []] == [Path(repo_path).resolve()]
+    except OSError:
+        return list(paths or []) == [str(repo_path)]
+
+
 def _ensure_namespace_root(repo_key: str, repo_path: Path) -> str:
     root_name = _namespace_root_name(repo_key)
     existing = sys.modules.get(root_name)
-    if existing is not None and getattr(existing, "__path__", None) == [str(repo_path)]:
+    if existing is not None and _same_paths(
+        getattr(existing, "__path__", None), repo_path
+    ):
         return root_name
     module = types.ModuleType(root_name)
     module.__path__ = [str(repo_path)]
@@ -505,6 +525,11 @@ def _import_from_suite(repo_key: str, dotted_path: str):
     if full_name in sys.modules:
         return sys.modules[full_name]
     return importlib.import_module(full_name)
+
+
+def import_from_suite(repo_key: str, dotted_path: str):
+    """Import a module of an installed repository under its own private namespace."""
+    return _import_from_suite(repo_key, dotted_path)
 
 
 def _import_blueprint(repo_key: str, backend_blueprint: str):
@@ -1007,10 +1032,13 @@ def training_dashboard_overview(user) -> dict | None:
         versions = _import_from_suite(TRAINING_REPO_KEY, f"{base}.versions")
         csrf = _import_from_suite(TRAINING_REPO_KEY, f"{base}.csrf")
         db_mod = _import_from_suite(TRAINING_REPO_KEY, f"{base}.db")
+        runs_mod = _import_from_suite(TRAINING_REPO_KEY, f"{base}.runs")
         with db_mod.get_engine().connect() as conn:
             modules = versions.list_modules(conn, user)
+            experiments = runs_mod.experiments_by_module(conn)
         modules = [
             {
+                "experiment_ids": experiments.get(m["module_uid"], []),
                 "uid": m["module_uid"],
                 "title": m["title"],
                 "status": m["latest_status"],
@@ -1023,6 +1051,8 @@ def training_dashboard_overview(user) -> dict | None:
         return {
             "active": [m for m in modules if not m["archived"]],
             "inactive": [m for m in modules if m["archived"]],
+            # the experiments the dashboard shows under their modules, so not among the plain experiments
+            "experiment_ids": sorted({e for m in modules for e in m["experiment_ids"]}),
             "csrf_token": csrf.get_token(),
         }
     except Exception:

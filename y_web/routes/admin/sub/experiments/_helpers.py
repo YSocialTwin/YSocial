@@ -42,19 +42,14 @@ from sqlalchemy import select
 from y_web import db
 from y_web.i18n import N_
 from y_web.i18n import gettext as _
-from y_web.src.content.avatars import normalize_forum_avatar_mode
-from y_web.src.content.feeds import (
-    REDDIT_FEED_USER_AGENT,
-    feed_request_variants,
-    is_reddit_feed_url,
-)
+from y_web.platforms import registry
+from y_web.src.content import feeds as feed_sources
 from y_web.src.experiment.access import (
     get_visible_experiment_query,
     user_can_manage_experiment,
     user_can_view_experiment,
 )
 from y_web.src.hpc.population_backup import restore_population_for_hpc_client
-from y_web.src.im import is_im_experiment  # , app
 from y_web.src.models import (
     ActivityProfile,
     Admin_users,
@@ -117,9 +112,6 @@ from ._blueprint import (
     _EXP_IDS_MARKER_RE,
     DEFAULT_EXPERIMENT_EMBEDDING_SETTINGS,
     DEFAULT_FEED_LIMITS,
-    DEFAULT_FORUM_AVATAR_SETTINGS,
-    DEFAULT_FORUM_EMBEDDING_SETTINGS,
-    FORUM_FEED_REQUEST_HEADERS,
     MAX_HPC_PER_GROUP,
     OPINION_CACHE_EXPIRY_MINUTES,
     _schedule_check_lock,
@@ -364,11 +356,7 @@ def _experiment_configuration_update_required(experiment):
         base_dir = get_writable_path()
         cfg_path = os.path.join(
             _get_experiment_folder(base_dir, experiment, _get_database_type()),
-            (
-                "server_config.json"
-                if getattr(experiment, "simulator_type", "Standard") == "HPC"
-                else "config_server.json"
-            ),
+            (registry.server_config_file(experiment)),
         )
         if not os.path.exists(cfg_path):
             return True
@@ -380,7 +368,7 @@ def _experiment_configuration_update_required(experiment):
 
 
 def _normalize_rss_feed_item(item):
-    """Normalize a forum RSS feed definition."""
+    """Normalize an RSS feed definition."""
     if not isinstance(item, dict):
         return None
 
@@ -398,7 +386,7 @@ def _normalize_rss_feed_item(item):
 
 
 def _normalize_rss_feeds_payload(feeds):
-    """Validate and sanitize the stored forum RSS feeds payload."""
+    """Validate and sanitize the stored RSS feeds payload."""
     if not isinstance(feeds, list):
         raise ValueError("RSS feeds payload must be a JSON array.")
 
@@ -417,108 +405,9 @@ def _normalize_rss_feeds_payload(feeds):
     return normalized_feeds
 
 
-def _normalize_image_feed_item(item):
-    """Normalize a forum image feed definition."""
-    if not isinstance(item, dict):
-        return None
-
-    subreddit = _normalize_subreddit_input(item.get("subreddit", ""))
-    if not subreddit:
-        return None
-
-    interests = item.get("interests") or []
-    if not isinstance(interests, list):
-        interests = [interests]
-
-    cleaned_interests = []
-    seen_interests = set()
-    for interest in interests:
-        label = str(interest).strip()
-        if not label or label in seen_interests:
-            continue
-        seen_interests.add(label)
-        cleaned_interests.append(label)
-
-    return {"subreddit": subreddit, "interests": cleaned_interests}
-
-
-def _normalize_image_feeds_payload(feeds):
-    """Validate and sanitize the stored forum image feeds payload."""
-    if not isinstance(feeds, list):
-        raise ValueError("Image feeds payload must be a JSON array.")
-
-    normalized_feeds = []
-    seen_subreddits = set()
-    for item in feeds:
-        normalized = _normalize_image_feed_item(item)
-        if normalized is None:
-            continue
-        subreddit = (
-            str(normalized.get("subreddit")).strip().lower()
-            if isinstance(normalized, dict)
-            else ""
-        )
-        if not subreddit:
-            continue
-        if subreddit in seen_subreddits:
-            continue
-        seen_subreddits.add(subreddit)
-        normalized_feeds.append(normalized)
-
-    return normalized_feeds
-
-
-def _normalize_subreddit_input(value):
-    """Normalize a subreddit identifier from a slug, /r/ path, or Reddit URL."""
-    raw_value = str(value or "").strip()
-    if not raw_value:
-        return ""
-
-    lowered = raw_value.lower()
-    if lowered.startswith("http://") or lowered.startswith("https://"):
-        parsed = urlparse(raw_value)
-        host = parsed.netloc.lower()
-        if host.endswith("reddit.com"):
-            parts = [part for part in parsed.path.split("/") if part]
-            if len(parts) >= 2 and parts[0].lower() == "r":
-                return parts[1].strip().lower()
-        return ""
-
-    lowered = lowered[2:] if lowered.startswith("r/") else lowered
-    lowered = lowered.strip("/")
-    return lowered
-
-
-def _read_feed_with_headers(feed_url):
-    """Fetch a forum feed with explicit headers to avoid upstream blocks."""
-    last_http_error = None
-    for url, headers in feed_request_variants(feed_url, FORUM_FEED_REQUEST_HEADERS):
-        try:
-            response = requests.get(
-                url, headers=headers, timeout=15, allow_redirects=True
-            )
-            if response.status_code in (403, 429) and is_reddit_feed_url(feed_url):
-                last_http_error = response
-                continue  # try the next variant
-            response.raise_for_status()
-            return response.content
-        except requests.HTTPError as exc:
-            response = exc.response
-            if response is not None:
-                raise HTTPError(
-                    feed_url,
-                    response.status_code,
-                    response.reason,
-                    response.headers,
-                    None,
-                ) from exc
-            raise
-        except requests.RequestException as exc:
-            raise URLError(str(exc)) from exc
-    response = last_http_error
-    raise HTTPError(
-        feed_url, response.status_code, response.reason, response.headers, None
-    )
+_normalize_image_feed_item = feed_sources.normalize_image_feed_item
+_normalize_image_feeds_payload = feed_sources.normalize_image_feeds_payload
+_read_feed_with_headers = feed_sources.read_feed_with_headers
 
 
 def _parse_required_feed_limit(form_key, cast, label, minimum=None):
@@ -680,8 +569,8 @@ def _is_path_in_temp_data(path):
     return real_path.startswith(temp_dir + os.sep) or real_path == temp_dir
 
 
-def _load_forum_experiment_context(uid, require_manage=True):
-    """Load a forum experiment and its writable directory."""
+def _load_feed_experiment_context(uid, require_manage=True):
+    """Load an experiment with news-page feeds and its writable directory."""
     check_privileges(current_user.username)
 
     experiment = db.session.scalars(select(Exps).filter_by(idexp=uid)).first()
@@ -689,11 +578,10 @@ def _load_forum_experiment_context(uid, require_manage=True):
         flash(_("Experiment not found"), "error")
         return None, None, redirect(url_for("experiments.settings"))
 
-    if experiment.platform_type not in ("forum", "instant_messaging"):
+    provider = registry.resolve(experiment)
+    if not (provider.feeds_read_at_client_start or provider.news_page_feeds):
         flash(
-            _(
-                "This page is only available for forum and instant messaging experiments."
-            ),
+            _("This page is only available for experiments that read feeds."),
             "warning",
         )
         return (
@@ -728,12 +616,12 @@ def _load_memory_capable_experiment_context(uid, require_manage=True):
     """Load a memory-capable experiment and its writable directory."""
     check_privileges(current_user.username)
 
-    from y_web.src.im import is_im_experiment
     from y_web.src.system.memory_plugin import agent_memory_plugin_installed
 
     experiment = db.session.scalars(select(Exps).filter_by(idexp=uid)).first()
     if experiment and not (
-        agent_memory_plugin_installed() or is_im_experiment(experiment)
+        agent_memory_plugin_installed()
+        or registry.resolve(experiment).configures_memory
     ):
         flash(_("The Agent Memory plugin is not installed."), "error")
         return (
@@ -788,15 +676,13 @@ def _load_stress_reward_experiment_context(uid, require_manage=True, for_setting
         flash(_("You do not have permission to manage this experiment."), "error")
         return None, None, redirect(url_for("experiments.experiment_details", uid=uid))
 
-    if getattr(experiment, "platform_type", "") not in {
-        "microblogging",
-        "forum",
-        "hpc",
-        "instant_messaging",
-    }:
+    if (
+        getattr(experiment, "platform_type", "") != "hpc"
+        and not registry.resolve(experiment).stress_reward_page
+    ):
         flash(
             _(
-                "Stress/reward settings are available only for microblogging, forum, and HPC experiments."
+                "Stress/reward settings are available only for the platforms that support them."
             ),
             "error",
         )
@@ -815,11 +701,7 @@ def _load_stress_reward_experiment_context(uid, require_manage=True, for_setting
 
     config_path = os.path.join(
         experiment_dir,
-        (
-            "server_config.json"
-            if experiment.simulator_type == "HPC"
-            else "config_server.json"
-        ),
+        (registry.server_config_file(experiment)),
     )
     config = {}
     if os.path.exists(config_path):
@@ -831,20 +713,11 @@ def _load_stress_reward_experiment_context(uid, require_manage=True, for_setting
 
     stress_reward_cfg = normalize_stress_reward_config(config.get("stress_reward"))
     stress_enabled = bool(stress_reward_cfg.get("enabled", False))
-    if experiment.platform_type == "instant_messaging":
-        if for_settings:
-            # the configuration page follows the switch of the experiment page (IM's own keys as fallback)
-            from y_web.src.im.experiment_config import load_server_config, read_switches
-
-            stress_enabled = read_switches(load_server_config(experiment_dir))[
-                "stress_reward"
-            ]
-        else:
-            # the results are offered when the derived database holds stress/reward rows
-            from y_web.src.im import analytics as im_analytics
-
-            im_analytics.ensure_derived(experiment)
-            stress_enabled = im_analytics.cards(experiment)["stress_reward"]
+    platform_enabled = registry.resolve(experiment).stress_reward_enabled(
+        experiment, experiment_dir, for_settings
+    )
+    if platform_enabled is not None:
+        stress_enabled = platform_enabled
     if not stress_enabled:
         flash(_("Enable stress/reward in Experiment Configuration first."), "warning")
         return None, None, redirect(url_for("experiments.experiment_details", uid=uid))
@@ -852,16 +725,16 @@ def _load_stress_reward_experiment_context(uid, require_manage=True, for_setting
     return experiment, experiment_dir, None
 
 
-def _normalize_forum_embedding_service(value):
-    """Normalize forum memory embedding provider name."""
+def _normalize_embedding_service(value):
+    """Normalize memory embedding provider name."""
     service = str(value or "").strip().lower()
     if service in {"ollama"}:
         return service
     return ""
 
 
-def _normalize_forum_embedding_host(value):
-    """Normalize forum memory embedding host input."""
+def _normalize_embedding_host(value):
+    """Normalize memory embedding host input."""
     host = str(value or "").strip()
     if not host:
         return ""
@@ -873,16 +746,8 @@ def _normalize_forum_embedding_host(value):
     return host
 
 
-def _normalize_embedding_service(value):
-    return _normalize_forum_embedding_service(value)
-
-
-def _normalize_embedding_host(value):
-    return _normalize_forum_embedding_host(value)
-
-
-def _read_forum_feed_health(experiment, experiment_dir):
-    """Return configured and loaded forum feed counts for the experiment."""
+def _read_feed_health(experiment, experiment_dir):
+    """Return configured and loaded feed counts for the experiment."""
     health = {
         "rss_feed_count": 0,
         "image_feed_count": 0,
@@ -983,28 +848,6 @@ def _read_forum_feed_health(experiment, experiment_dir):
     return health
 
 
-def _read_forum_embedding_settings(experiment_dir):
-    """Load persisted forum memory embedding settings from config_server.json."""
-    config_path = os.path.join(experiment_dir, "config_server.json")
-    settings = dict(DEFAULT_FORUM_EMBEDDING_SETTINGS)
-    if not os.path.exists(config_path):
-        return settings
-    try:
-        with open(config_path, "r") as handle:
-            config = json.load(handle)
-    except (json.JSONDecodeError, IOError):
-        return settings
-
-    persisted = config.get("memory_embeddings")
-    if not isinstance(persisted, dict):
-        return settings
-
-    settings["service"] = _normalize_forum_embedding_service(persisted.get("service"))
-    settings["host"] = _normalize_forum_embedding_host(persisted.get("host"))
-    settings["model"] = str(persisted.get("model") or "").strip()
-    return settings
-
-
 def _read_experiment_embedding_settings(experiment_dir):
     """Load persisted memory embedding settings from experiment server config."""
     config_path = os.path.join(experiment_dir, "config_server.json")
@@ -1028,24 +871,6 @@ def _read_experiment_embedding_settings(experiment_dir):
     settings["service"] = _normalize_embedding_service(persisted.get("service"))
     settings["host"] = _normalize_embedding_host(persisted.get("host"))
     settings["model"] = str(persisted.get("model") or "").strip()
-    return settings
-
-
-def _read_forum_avatar_settings(experiment_dir):
-    """Load persisted forum avatar settings from config_server.json."""
-    from y_web.src.content.avatars import normalize_forum_avatar_mode
-
-    config_path = os.path.join(experiment_dir, "config_server.json")
-    settings = dict(DEFAULT_FORUM_AVATAR_SETTINGS)
-    if not os.path.exists(config_path):
-        return settings
-    try:
-        with open(config_path, "r") as handle:
-            config = json.load(handle)
-    except (json.JSONDecodeError, IOError):
-        return settings
-
-    settings["mode"] = normalize_forum_avatar_mode(config.get("avatar_mode"))
     return settings
 
 

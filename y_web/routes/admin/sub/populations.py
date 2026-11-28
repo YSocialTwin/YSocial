@@ -22,6 +22,9 @@ from sqlalchemy import delete, func, select
 
 from y_web import db
 from y_web.i18n import gettext as _
+from y_web.platforms import population_admin, registry
+from y_web.platforms.base import FormSectionError
+from y_web.src.agents import appearance_form as af
 from y_web.src.agents.custom_features import (
     agent_ext_entries_from_population_agent_payload,
     feature_entries_from_population_agent_payload,
@@ -149,44 +152,6 @@ def _distribution_total_is_valid(distribution):
     return abs(total - 100.0) < 0.01
 
 
-def _parse_json_array_form_value(raw_value, default=None):
-    if raw_value in (None, ""):
-        return list(default or [])
-    if isinstance(raw_value, list):
-        values = raw_value
-    else:
-        try:
-            values = json.loads(raw_value)
-        except (TypeError, ValueError, json.JSONDecodeError):
-            values = [item.strip() for item in str(raw_value).split(",")]
-    if not isinstance(values, list):
-        return list(default or [])
-    cleaned = []
-    for value in values:
-        text = str(value).strip()
-        if text and text not in cleaned:
-            cleaned.append(text)
-    return cleaned or list(default or [])
-
-
-def _parse_percentage_value(raw_value, default=0):
-    try:
-        return max(0, min(100, int(float(raw_value))))
-    except (TypeError, ValueError):
-        return int(default)
-
-
-def _parse_distribution_from_form(prefix):
-    distribution = request.form.get(f"{prefix}_distribution", "Uniform")
-    param_name = request.form.get(f"{prefix}_distribution_param", "")
-    return {
-        "min": request.form.get(f"{prefix}_min", "1"),
-        "max": request.form.get(f"{prefix}_max", "10"),
-        "distribution": distribution,
-        "parameter": param_name,
-    }
-
-
 @population.route("/admin/create_population_empty", methods=["POST", "GET"])
 @login_required
 def create_population_empty():
@@ -223,40 +188,44 @@ def create_population_empty():
     return populations()
 
 
-def _is_dating_document(upload):
-    """Whether an uploaded JSON file is a YDating population document (it has no ``population_data`` block, which
-    every export of YSocial has). The stream is left at its start."""
-    try:
-        data = json.loads(upload.read().decode("utf-8"))
-    except (UnicodeDecodeError, ValueError):
-        return False
-    finally:
-        upload.seek(0)
-    return isinstance(data, dict) and "population_data" not in data and "agents" in data
-
-
 def _flag(name):
     """Whether a checkbox of the form is on."""
     return (request.form.get(name) or "").strip().lower() in {"1", "on", "true", "yes"}
 
 
-def _photo_sharing_available():
-    """Whether the Photo Sharing simulator is installed (and visible to this admin)."""
-    try:
-        from y_web.src.external_runtime import runtime_installed_and_visible
+def _platform_form_available():
+    """Which platforms offer optional sections in the population form to this admin: ``{key: bool}``."""
+    available = {}
+    for provider in registry.providers():
+        try:
+            available[provider.key] = bool(
+                provider.form_sections_available(current_user)
+            )
+        except Exception:
+            available[provider.key] = False
+    return available
 
-        return bool(runtime_installed_and_visible("photo_sharing", current_user))
-    except Exception:
-        return False
+
+def _platform_form_configs(username_type):
+    """What the optional platform sections of the form say, ``{key: config}`` for the ones that are on.
+
+    ``FormSectionError`` when a section is not valid (the caller shows its message).
+    """
+    configs = {}
+    for provider in registry.providers():
+        config = provider.population_form_config(
+            request.form, username_type, current_user
+        )
+        if config is not None:
+            configs[provider.key] = config
+    return configs
 
 
 def _discard_population(population):
     """Remove a population whose generation failed, with its agents: no partial population is kept."""
     db.session.rollback()
     try:
-        from y_web.src.dating import population as dp
-
-        dp.remove_agents(population.id)
+        population_admin.discard_agents(population.id)
     except Exception:
         db.session.rollback()
     db.session.execute(
@@ -267,29 +236,11 @@ def _discard_population(population):
     db.session.commit()
 
 
-def _dating_generator_config():
-    """The YDating generator parameters of the creation form (the standard sections plus the Dating ones)."""
-    from y_web.src.dating import population as dp
-
-    return dp.config_from_population_form(
-        request.form,
-        {
-            str(r.id): (r.age_start, r.age_end)
-            for r in db.session.scalars(select(AgeClass)).all()
-        },
-        {
-            str(r.id): r.education_level
-            for r in db.session.scalars(select(Education)).all()
-        },
-        {str(r.id): r.leaning for r in db.session.scalars(select(Leanings)).all()},
-    )
-
-
 def _apply_appearance(population):
     """Draw the appearance of the agents just generated (the Appearance section of the form).
 
     Returns ``(agent ids, picture settings)`` when the profile pictures are requested, else ``None``. With the
-    Dating fields on, the traits already come with them (``dating.appearance.*``) and are kept.
+    The platform fields on, the traits already come with them and are kept.
     """
     from y_web.src.agents import profile_pictures as pp
 
@@ -301,28 +252,11 @@ def _apply_appearance(population):
             )
         ).all()
     ]
-    if not _flag("include_dating"):
+    if not population_admin.own_appearance(population_admin.included(_flag)):
         pp.assign_appearance(ids, pp.appearance_config_from_form(request.form))
     if not _flag("generate_profile_pictures"):
         return None
     return ids, pp.pictures_config_from_form(request.form)
-
-
-def _complete_with_dating_fields(population):
-    """Give the agents just generated their dating fields (the Dating sections of the form)."""
-    from y_web.src.dating import population as dp
-
-    config = _dating_generator_config()
-    config.pop(
-        "archetypes", None
-    )  # the rhythm of the agents is the standard activity profiles'
-    dp.complete_population(
-        population.id,
-        config=config,
-        seed=request.form.get("seed") or None,
-        language=dp.language_code(request.form.get("languages")) or None,
-        apply_activity=True,
-    )
 
 
 @population.route("/admin/create_population", methods=["POST"])
@@ -347,8 +281,9 @@ def create_population():
     """
     check_privileges(current_user.username)
     ensure_population_username_type_column()
-    if (request.form.get("username_type") or "").strip().lower() == "dating":
-        return _generate_dating_population()
+    own_population = population_admin.generation_response(request.form)
+    if own_population is not None:
+        return own_population
     name = request.form.get("pop_name")
     descr = request.form.get("pop_descr")
     n_agents = request.form.get("n_agents")
@@ -360,20 +295,17 @@ def create_population():
     )
     # A population is not tied to a platform: the dedicated fields of a platform are optional sections of the
     # form (offered only when its simulator is installed), generated on the same agents.
-    include_photo_sharing = username_type == "photo_sharing" or _flag(
-        "include_photo_sharing"
-    )
-    include_dating = _flag("include_dating")
+    own_sections = population_admin.included(_flag)
     include_appearance = _flag("include_appearance")
-    if include_photo_sharing and username_type != "photo_sharing":
-        if not _photo_sharing_available():
-            flash(_("The Photo Sharing simulator is not installed."), "error")
-            return redirect(request.referrer)
-    if include_dating:
-        from y_web.src.dating import population as dp
-
-        if not dp.runtime_available(current_user):
-            flash(_("The Dating simulator is not installed."), "error")
+    try:
+        platform_configs = _platform_form_configs(username_type)
+    except FormSectionError as exc:
+        flash(str(exc), "error")
+        return redirect(request.referrer)
+    if own_sections:
+        missing = population_admin.runtime_missing(own_sections, current_user)
+        if missing:
+            flash(missing, "error")
             return redirect(request.referrer)
 
     # Get gender distribution
@@ -502,68 +434,6 @@ def create_population():
         "Zipf": zipf_s,
     }
 
-    photo_sharing_config = None
-    if include_photo_sharing:
-        photo_story_visibility = {
-            "public": _parse_percentage_value(
-                request.form.get("photo_story_public_percentage"), 20
-            ),
-            "followers": _parse_percentage_value(
-                request.form.get("photo_story_followers_percentage"), 65
-            ),
-            "private": _parse_percentage_value(
-                request.form.get("photo_story_private_percentage"), 15
-            ),
-        }
-        photo_creator_tier = {
-            "standard": _parse_percentage_value(
-                request.form.get("photo_creator_standard_percentage"), 60
-            ),
-            "pro": _parse_percentage_value(
-                request.form.get("photo_creator_pro_percentage"), 25
-            ),
-            "influencer": _parse_percentage_value(
-                request.form.get("photo_creator_influencer_percentage"), 15
-            ),
-        }
-        photo_sharing_config = {
-            "is_private_percentage": _parse_percentage_value(
-                request.form.get("photo_is_private_percentage"), 20
-            ),
-            "is_verified_percentage": _parse_percentage_value(
-                request.form.get("photo_is_verified_percentage"), 10
-            ),
-            "attention_budget": _parse_distribution_from_form("photo_attention_budget"),
-            "favorite_filters": _parse_json_array_form_value(
-                request.form.get("photo_favorite_filters"),
-                default=["warm", "vintage", "mono", "grain", "bright", "clean"],
-            ),
-            "story_visibility": photo_story_visibility,
-            "creator_tier": photo_creator_tier,
-        }
-
-        if not _distribution_total_is_valid(photo_story_visibility):
-            flash(_("Photo story visibility percentages must sum to 100%."), "error")
-            return redirect(request.referrer)
-        if not _distribution_total_is_valid(photo_creator_tier):
-            flash(_("Photo creator tier percentages must sum to 100%."), "error")
-            return redirect(request.referrer)
-
-        try:
-            photo_min = int(photo_sharing_config["attention_budget"]["min"])
-            photo_max = int(photo_sharing_config["attention_budget"]["max"])
-        except (TypeError, ValueError):
-            flash(_("Photo attention budget min/max must be valid integers."), "error")
-            return redirect(request.referrer)
-        if photo_min <= 0 or photo_max <= 0 or photo_min > photo_max:
-            flash(
-                _(
-                    "Photo attention budget must use positive min/max values with min <= max."
-                ),
-                "error",
-            )
-            return redirect(request.referrer)
-
     population = Population(
         name=name,
         descr=descr,
@@ -601,10 +471,9 @@ def create_population():
             percentages,
             actions_config,
             profession_backgrounds,
-            photo_sharing_config,
+            platform_configs,
         )
-        if include_dating:
-            _complete_with_dating_fields(population)
+        population_admin.complete_with_fields(own_sections, population)
         appearance_job = _apply_appearance(population) if include_appearance else None
     except Exception as exc:
         _discard_population(population)
@@ -696,8 +565,7 @@ def populations_data():
     res = query.all()
 
     for pop in res:
-        if pop.username_type == "dating" and not pop.education:
-            _sync_dating_population(pop)
+        population_admin.sync_if_needed(pop)
 
     # Get activity profiles for each population
     population_profiles = {}
@@ -747,8 +615,10 @@ def populations_data():
                     for t_id in (pop.toxicity or "").split(",")
                     if t_id.strip()
                 ],
-                "username_type": infer_population_username_type(pop) or "microblogging",
-                "platform_type": infer_population_username_type(pop) or "microblogging",
+                "username_type": infer_population_username_type(pop)
+                or registry.default_key(),
+                "platform_type": infer_population_username_type(pop)
+                or registry.default_key(),
                 "platform_fields": population_platform_fields(pop),
                 "pop_type": pop.pop_type or "standard",
                 "activity_profiles": population_profiles.get(pop.id, []),
@@ -804,9 +674,10 @@ def populations():
         age_classes=age_classes,
         activity_profiles=activity_profiles,
         profession_backgrounds=profession_backgrounds,
-        photo_available=_photo_sharing_available(),
+        platform_form_available=_platform_form_available(),
+        any_platform_form=any(_platform_form_available().values()),
         **_appearance_form_context(),
-        **_dating_form_context(),
+        **population_admin.form_context(),
     )
 
 
@@ -818,8 +689,7 @@ def population_details(uid):
     # get population details
     population = db.session.scalars(select(Population).filter_by(id=uid)).first()
     population_row = population
-    if population is not None and population.username_type == "dating":
-        _sync_dating_population(population)
+    population_admin.sync(population)
 
     # get experiment populations along with experiment names and ids
     experiment_populations = (
@@ -1119,7 +989,7 @@ def population_details(uid):
         llm_backend=llm_backend,
         crecsys=crecsys,
         frecsys=frecsys,
-        dating=_dating_details(uid, population_row),
+        **population_admin.details_context(uid, population_row),
     )
 
 
@@ -1198,12 +1068,9 @@ def delete_population(uid):
                 )
                 return redirect(f"/admin/custom_agent/{population.pop_type}")
 
-    if population.username_type == "dating":
-        from y_web.src.dating.population import remove_agents
-
-        remove_agents(
-            population.id
-        )  # the agents of the population and their custom features
+    population_admin.remove_agents_of(
+        population
+    )  # the agents of a population with fields of its own
 
     db.session.delete(population)
     db.session.commit()
@@ -1235,8 +1102,9 @@ def download_population(uid):
     """Download population."""
     check_privileges(current_user.username)
     ensure_population_username_type_column()
-    if _dating_population_or_none(uid) is not None:
-        return redirect(f"/admin/dating_population/{uid}/download")
+    own_download = population_admin.download_url(uid)
+    if own_download:
+        return redirect(own_download)
 
     # get all agents in the population
     agents = (
@@ -1262,7 +1130,7 @@ def download_population(uid):
             "name": population.name,
             "descr": population.descr,
             "username_type": infer_population_username_type(population)
-            or "microblogging",
+            or registry.default_key(),
         },
         "agents": [],
         "pages": [],
@@ -1379,11 +1247,10 @@ def upload_population():
     ensure_population_username_type_column()
 
     population_file = request.files["population_file"]
-    # a file is either a YSocial population export or a YDating population document: told apart by content
-    if (
-        request.form.get("upload_population_type") or ""
-    ).strip().lower() == "dating" or _is_dating_document(population_file):
-        return _upload_dating_population()
+    # a file is either a YSocial population export or a platform's own population document: told apart by content
+    own_upload = population_admin.upload_response(request.form, population_file)
+    if own_upload is not None:
+        return own_upload
 
     from y_web.src.system.path_utils import get_writable_path
 
@@ -1814,14 +1681,9 @@ def merge_populations():
 
 
 # ---------------------------------------------------------------------------------------------------
-# Dating populations (plan S2, IR-D-05, decision D-10): one ``population`` row, standard ``agents`` rows and the
-# dating-only fields as custom features of the agents; no file
+# Platform-specific populations (plan S2, IR-D-05, decision D-10): one ``population`` row, standard ``agents`` rows and the
+# platform-only fields as custom features of the agents; no file
 # ---------------------------------------------------------------------------------------------------
-def _dating_population_or_none(uid):
-    from y_web.src.dating.population import is_dating_population
-
-    pop = db.session.scalars(select(Population).filter_by(id=uid)).first()
-    return pop if pop is not None and is_dating_population(pop) else None
 
 
 def _unique_population_name(base_name):
@@ -1832,96 +1694,6 @@ def _unique_population_name(base_name):
         tail = f"_{suffix}"
         name = f"{base_name[: 50 - len(tail)]}{tail}"
     return name
-
-
-def _store_dating_activity_profiles(population_id, profiles):
-    """Link the activity profiles (name -> percent) assigned in the form to the population, as the other platforms do."""
-    for name, pct in (profiles or {}).items():
-        profile = db.session.scalars(
-            select(ActivityProfile).filter_by(name=name)
-        ).first()
-        if profile is not None:
-            db.session.add(
-                PopulationActivityProfile(
-                    population=population_id,
-                    activity_profile=profile.id,
-                    percentage=float(pct),
-                )
-            )
-    db.session.commit()
-
-
-def _sync_dating_population(pop):
-    """Fill the columns of a dating population that the list and the details page read, from its agents.
-
-    The education, political leanings and nationalities of the ``population`` row, and the activity profile of every
-    agent that has an archetype named like one (the archetype of a dating agent is its activity profile).
-    """
-    agents = db.session.scalars(
-        select(Agent)
-        .join(Agent_Population, Agent_Population.agent_id == Agent.id)
-        .where(Agent_Population.population_id == pop.id)
-    ).all()
-    changed = False
-
-    def labels(attr, limit):
-        seen = []
-        for a in agents:
-            value = getattr(a, attr, None)
-            if value and str(value) not in seen:
-                seen.append(str(value))
-        return ",".join(seen)[:limit]
-
-    for column, attr, limit in (
-        ("education", "education_level", 100),
-        ("leanings", "leaning", 200),
-        ("nationalities", "nationality", 200),
-    ):
-        if not getattr(pop, column):
-            value = labels(attr, limit)
-            if value:
-                setattr(pop, column, value)
-                changed = True
-    by_name = {
-        p.name.lower(): p.id for p in db.session.scalars(select(ActivityProfile)).all()
-    }
-    for a in agents:
-        if a.activity_profile is None and a.archetype:
-            profile = by_name.get(str(a.archetype).lower())
-            if profile is not None:
-                a.activity_profile = profile
-                changed = True
-    if changed:
-        db.session.commit()
-
-
-def _register_dating_population(name, descr, data):
-    """Create the ``population`` row and the agents (with their custom features) of a validated population."""
-    from y_web.src.dating import population as dp
-
-    size, age_min, age_max = dp.population_row_values(data)
-    summary = dp.summarize(data)
-    row = Population(
-        name=_unique_population_name(name),
-        descr=(descr or "")[:200],
-        size=size,
-        age_min=age_min,
-        age_max=age_max,
-        interests=",".join(list(summary["interests"])[:30])[:300],
-        languages=",".join(summary["languages"])[:100],
-        username_type="dating",
-    )
-    db.session.add(row)
-    db.session.commit()
-    try:
-        dp.store_agents(row.id, data)
-    except Exception:
-        db.session.rollback()
-        db.session.delete(row)
-        db.session.commit()
-        raise
-    _sync_dating_population(row)
-    return row
 
 
 def _appearance_form_context():
@@ -1944,183 +1716,3 @@ def agent_media(filename):
     if filename != os.path.basename(filename) or filename.startswith("."):
         abort(404)
     return send_from_directory(pp.media_dir(), filename)
-
-
-def _dating_form_context():
-    """Lists the Dating creation form offers next to the free-text weights (same catalogues as the standard form)."""
-    from y_web.src.dating import population as dp
-
-    return {
-        "dating_available": dp.runtime_available(current_user),
-        "dating_nationalities": [
-            r.nationality for r in db.session.scalars(select(Nationalities)).all()
-        ],
-        "dating_education_levels": [
-            r.education_level for r in db.session.scalars(select(Education)).all()
-        ],
-        "dating_leanings": [
-            r.leaning for r in db.session.scalars(select(Leanings)).all()
-        ],
-        "dating_languages": [
-            r.language for r in db.session.scalars(select(Languages)).all()
-        ],
-        "dating_professions": [
-            r.profession
-            for r in db.session.scalars(select(Profession).limit(200)).all()
-        ],
-        "dating_appearance_labels": dp.APPEARANCE_LABELS,
-        "dating_defaults": {
-            "intents": dp.INTENT_DEFAULTS,
-            "seeking": dp.SEEKING_DEFAULTS,
-            "seeking_sets": dp.SEEKING_SETS,
-            "appearance": dp.APPEARANCE_DEFAULTS,
-            "appearance_options": dp.APPEARANCE_OPTIONS,
-            "latent": dp.LATENT_DEFAULTS,
-            "affective": dp.AFFECTIVE_DEFAULT_RANGE,
-            "activity": dp.ACTIVITY_DEFAULT_RANGE,
-            "height": dp.HEIGHT_DEFAULT_RANGE,
-            "glasses": dp.GLASSES_DEFAULT_PERCENT,
-            "photos": dp.PHOTOS_DEFAULT_RANGE,
-            "age_window": dp.AGE_WINDOW_DEFAULT_RANGE,
-        },
-    }
-
-
-@population.route("/admin/dating_populations")
-@login_required
-def dating_populations():
-    """Dating populations are managed in the populations page, like those of the other platforms."""
-    check_privileges(current_user.username)
-    return redirect("/admin/populations")
-
-
-def _upload_dating_population():
-    """Validate an uploaded document against the YDating population schema and store it (platform Dating of the
-    standard upload form)."""
-    from y_web.src.dating import population as dp
-
-    upload = request.files.get("population_file")
-    if upload is None or not upload.filename:
-        flash(_("Choose a population file first."), "error")
-        return redirect("/admin/populations")
-    try:
-        data = dp.read_upload(upload.read(dp.MAX_UPLOAD_BYTES + 1))
-        problems = dp.validate_population(data)
-        if problems:
-            raise dp.DatingPopulationError(problems)
-    except dp.DatingPopulationError as exc:
-        flash(
-            _(
-                "The population is not valid for dating: %(why)s",
-                why=" | ".join(exc.problems[:5]),
-            ),
-            "error",
-        )
-        return redirect("/admin/populations")
-    default_name = os.path.splitext(os.path.basename(upload.filename))[0]
-    row = _register_dating_population(
-        dp.clean_name(request.form.get("pop_name"))
-        or dp.clean_name(default_name)
-        or "dating",
-        request.form.get("pop_descr"),
-        data,
-    )
-    flash(_("Dating population '%(name)s' imported.", name=row.name), "success")
-    return redirect(f"/admin/population_details/{row.id}")
-
-
-def _generate_dating_population():
-    """Generate a synthetic dating population with the generator of YDating (platform Dating of the standard
-    creation form)."""
-    from y_web.src.dating import population as dp
-
-    try:
-        data = dp.generate(
-            request.form.get("n_agents"),
-            seed=request.form.get("seed"),
-            language=dp.language_code(request.form.get("languages")) or None,
-            config=dp.config_from_population_form(
-                request.form,
-                {
-                    str(r.id): (r.age_start, r.age_end)
-                    for r in db.session.scalars(select(AgeClass)).all()
-                },
-                {
-                    str(r.id): r.education_level
-                    for r in db.session.scalars(select(Education)).all()
-                },
-                {
-                    str(r.id): r.leaning
-                    for r in db.session.scalars(select(Leanings)).all()
-                },
-            ),
-        )
-    except dp.DatingPopulationError as exc:
-        flash(
-            _(
-                "The population could not be generated: %(why)s",
-                why=" | ".join(exc.problems[:5]),
-            ),
-            "error",
-        )
-        return redirect("/admin/populations")
-    dp.give_names(
-        data,
-        {a for (a,) in db.session.query(Agent.name).all()},
-        request.form.get("seed") or None,
-    )
-    row = _register_dating_population(
-        dp.clean_name(request.form.get("pop_name")) or "dating",
-        request.form.get("pop_descr"),
-        data,
-    )
-    _store_dating_activity_profiles(row.id, dp.activity_profiles(request.form))
-    flash(_("Dating population '%(name)s' generated.", name=row.name), "success")
-    return redirect(f"/admin/population_details/{row.id}")
-
-
-def _dating_details(uid, population):
-    """What the details page adds for a dating population: the counts of the runtime summary and a profile card."""
-    from y_web.src.dating import population as dp
-
-    if population is None or not dp.has_dating_fields(population):
-        return None
-    try:
-        data = dp.load_document(uid)
-    except (
-        Exception
-    ):  # the runtime that describes the fields is not installed: no card, the statistics remain
-        return None
-    agents = (data or {}).get("agents") or []
-    if not agents:
-        return None
-    index = request.args.get("agent", type=int, default=0) or 0
-    index = max(0, min(index, len(agents) - 1))
-    return {
-        "summary": dp.summarize(data),
-        "card": dp.profile_card(agents[index]),
-        "index": index,
-        "names": [a["username"] for a in agents[:500]],
-    }
-
-
-@population.route("/admin/dating_population/<int:uid>/download")
-@login_required
-def download_dating_population(uid):
-    """Export the population as a YDating document (the same file that can be uploaded back)."""
-    check_privileges(current_user.username)
-    from flask import Response
-
-    from y_web.src.dating import population as dp
-
-    pop = _dating_population_or_none(uid)
-    data = dp.load_document(uid) if pop is not None else None
-    if data is None:
-        flash(_("Population not found."), "error")
-        return redirect("/admin/populations")
-    filename = re.sub(r"[^A-Za-z0-9_.-]+", "_", pop.name) or "population"
-    return Response(
-        json.dumps(data, indent=2, ensure_ascii=False),
-        mimetype="application/json",
-        headers={"Content-Disposition": f'attachment; filename="{filename}.json"'},
-    )

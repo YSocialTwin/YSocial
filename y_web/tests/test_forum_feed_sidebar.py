@@ -1,8 +1,15 @@
 from pathlib import Path
 
 from y_web.routes.social.forum import _build_forum_sidebar_communities
+from y_web.tests._platform_repos import forum_file
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _service_file(name):
+    import importlib
+
+    return str(importlib.import_module(f"y_web.src.commons.service.{name}").__file__)
 
 
 def test_sidebar_prefers_subreddit_and_deduplicates_entries():
@@ -64,7 +71,7 @@ def test_sidebar_can_recover_subreddit_from_url_when_field_missing():
 
 
 def test_forum_compose_template_exposes_community_selector():
-    template = Path(str(_REPO_ROOT / "y_web/templates/forum/feed.html")).read_text(
+    template = Path(forum_file("y_web/templates/forum/feed.html")).read_text(
         encoding="utf-8"
     )
 
@@ -77,14 +84,14 @@ def test_forum_compose_template_exposes_community_selector():
 
 def test_forum_compose_and_api_forward_selected_community_slug():
     js_source = Path(
-        str(_REPO_ROOT / "y_web/static/assets/js/reddit/async_updates.js")
+        forum_file("y_web/static/assets/js/reddit/async_updates.js")
     ).read_text(encoding="utf-8")
-    api_source = Path(str(_REPO_ROOT / "y_web/routes/api/reddit.py")).read_text(
+    api_source = Path(forum_file("y_web/routes/api/reddit.py")).read_text(
         encoding="utf-8"
     )
-    action_source = Path(
-        str(_REPO_ROOT / "y_web/src/forum/actions/posts.py")
-    ).read_text(encoding="utf-8")
+    action_source = Path(forum_file("y_web/src/forum/actions/posts.py")).read_text(
+        encoding="utf-8"
+    )
 
     assert 'communitySelect: "#post-community"' in js_source
     assert "community_slug: payload.communitySlug" in js_source
@@ -103,7 +110,7 @@ def test_forum_compose_and_api_forward_selected_community_slug():
 
 def test_forum_sidebar_template_contains_recent_and_user_sections():
     template = Path(
-        str(_REPO_ROOT / "y_web/templates/forum/components/sidebar.html")
+        forum_file("y_web/templates/forum/components/sidebar.html")
     ).read_text(encoding="utf-8")
 
     assert "Most recently active communities" in template
@@ -114,14 +121,12 @@ def test_forum_sidebar_template_contains_recent_and_user_sections():
 
 def test_forum_post_headers_render_primary_community_links():
     template = Path(
-        str(_REPO_ROOT / "y_web/templates/forum/components/posts.html")
+        forum_file("y_web/templates/forum/components/posts.html")
     ).read_text(encoding="utf-8")
     js_source = Path(
-        str(_REPO_ROOT / "y_web/static/assets/js/reddit/async_updates.js")
+        forum_file("y_web/static/assets/js/reddit/async_updates.js")
     ).read_text(encoding="utf-8")
-    query_source = Path(
-        str(_REPO_ROOT / "y_web/src/forum/service/queries.py")
-    ).read_text(encoding="utf-8")
+    query_source = Path(_service_file("queries")).read_text(encoding="utf-8")
 
     assert "primary_community" in template
     assert "forum-post-community-link" in template
@@ -130,32 +135,34 @@ def test_forum_post_headers_render_primary_community_links():
 
 
 def test_forum_queries_include_image_post_subreddit_communities():
-    query_source = Path(
-        str(_REPO_ROOT / "y_web/src/forum/service/queries.py")
-    ).read_text(encoding="utf-8")
-    formatter_source = Path(
-        str(_REPO_ROOT / "y_web/src/forum/service/formatters.py")
-    ).read_text(encoding="utf-8")
+    query_source = Path(_service_file("queries")).read_text(encoding="utf-8")
+    formatter_source = Path(_service_file("formatters")).read_text(encoding="utf-8")
 
     assert 'func.lower(ImagePosts.subreddit).label("image_subreddit")' in query_source
     assert "Post.id.in_(image_subquery)" in query_source
     assert 'func.lower(ImagePosts.subreddit).label("rss")' in query_source
-    assert "reddit.com/media?url=" in formatter_source
+    assert (
+        "unwrap_media_url" in formatter_source
+    )  # the wrapper address is read in reddit_feeds
+    feeds_source = Path(
+        str(_REPO_ROOT / "y_web/src/commons/reddit_feeds.py")
+    ).read_text(encoding="utf-8")
+    assert "reddit.com/media?url=" in feeds_source
     assert '"subreddit": row[4] or ""' in formatter_source
 
 
 def test_forum_manual_posts_do_not_auto_extract_topics():
-    action_source = Path(
-        str(_REPO_ROOT / "y_web/src/forum/actions/posts.py")
-    ).read_text(encoding="utf-8")
+    action_source = Path(forum_file("y_web/src/forum/actions/posts.py")).read_text(
+        encoding="utf-8"
+    )
 
     assert "topics = annotator.annotate_topics(content)" not in action_source
     assert "topics = []" in action_source
 
 
 def test_forum_comments_inherit_topics_from_thread_root():
-    action_source = Path(
-        str(_REPO_ROOT / "y_web/src/forum/actions/posts.py")
-    ).read_text(encoding="utf-8")
+    action_source = Path(forum_file("y_web/src/forum/actions/posts.py")).read_text(
+        encoding="utf-8"
+    )
 
     assert "Post_topics(post_id=comment.id, topic_id=topic_id)" in action_source

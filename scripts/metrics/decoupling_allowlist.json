@@ -1,0 +1,92 @@
+{
+  "_note": "Declared exceptions of the zero-dependency goal. Each one needs a reason and the decision (D1-D6) that justifies it.",
+  "exceptions": [
+    {
+      "path": "y_web/legacy_names.py",
+      "reason": "Names of the first engines and of the old process flags, honoured with a DeprecationWarning or alongside the neutral ones (D3); removed with the platform API 2.0."
+    },
+    {
+      "path": "y_web/sdk/content.py",
+      "reason": "Deprecated SDK alias process_reddit_post of split_title_and_body, kept until the platform API 2.0 (D3)."
+    },
+    {
+      "path": "y_web/src/content/text_utils.py",
+      "reason": "Same deprecated alias, reached through y_web.sdk.text_utils (the very same module); removed with the platform API 2.0 (D3)."
+    },
+    {
+      "path": "y_web/src/commons/reddit_feeds.py",
+      "ignore": "(?i)(?<![A-Za-z])(?:sub)?reddit(?![a-z])",
+      "reason": "Reddit (and its subreddit listings) as a place feeds come from: a feed source, not a platform of the simulation. Declared exception D2; it may be externalized later."
+    },
+    {
+      "path": "y_web/src/content/feeds.py",
+      "ignore": "(?i)(?<![A-Za-z])(?:sub)?reddit(?![a-z])",
+      "reason": "Reddit (and its subreddit listings) as a place feeds come from: a feed source, not a platform of the simulation. Declared exception D2; it may be externalized later."
+    },
+    {
+      "path": "y_web/sdk/feeds.py",
+      "ignore": "(?i)(?<![A-Za-z])(?:sub)?reddit(?![a-z])",
+      "reason": "Reddit (and its subreddit listings) as a place feeds come from: a feed source, not a platform of the simulation. Declared exception D2; it may be externalized later."
+    },
+    {
+      "path": "y_web/routes/admin/sub/experiments/_feed_resources.py",
+      "ignore": "(?i)(?<![A-Za-z])(?:sub)?reddit(?![a-z])",
+      "reason": "Reddit (and its subreddit listings) as a place feeds come from: a feed source, not a platform of the simulation. Declared exception D2; it may be externalized later."
+    },
+    {
+      "path": "y_web/static/assets/js/admin-feeds.js",
+      "ignore": "(?i)(?<![A-Za-z])(?:sub)?reddit(?![a-z])",
+      "reason": "Reddit (and its subreddit listings) as a place feeds come from: a feed source, not a platform of the simulation. Declared exception D2; it may be externalized later."
+    },
+    {
+      "path": "y_web/templates/admin/image_feeds.html",
+      "ignore": "(?i)(?<![A-Za-z])(?:sub)?reddit(?![a-z])",
+      "reason": "Reddit (and its subreddit listings) as a place feeds come from: a feed source, not a platform of the simulation. Declared exception D2; it may be externalized later."
+    },
+    {
+      "path": "y_web/templates/admin/feed_limits.html",
+      "ignore": "(?i)(?<![A-Za-z])(?:sub)?reddit(?![a-z])",
+      "reason": "Reddit (and its subreddit listings) as a place feeds come from: a feed source, not a platform of the simulation. Declared exception D2; it may be externalized later."
+    },
+    {
+      "path": "y_web/templates/admin/rss_feeds.html",
+      "ignore": "(?i)(?<![A-Za-z])(?:sub)?reddit(?![a-z])",
+      "reason": "Reddit (and its subreddit listings) as a place feeds come from: a feed source, not a platform of the simulation. Declared exception D2; it may be externalized later."
+    },
+    {
+      "path": "y_web/templates/admin/image_resources.html",
+      "ignore": "(?i)(?<![A-Za-z])(?:sub)?reddit(?![a-z])",
+      "reason": "Reddit (and its subreddit listings) as a place feeds come from: a feed source, not a platform of the simulation. Declared exception D2; it may be externalized later."
+    },
+    {
+      "path": "y_web/templates/admin/rss_resources.html",
+      "ignore": "(?i)(?<![A-Za-z])(?:sub)?reddit(?![a-z])",
+      "reason": "Reddit (and its subreddit listings) as a place feeds come from: a feed source, not a platform of the simulation. Declared exception D2; it may be externalized later."
+    },
+    {
+      "path": "y_web/static/assets/js/admin-pages-tutorial.js",
+      "ignore": "(?i)(?<![A-Za-z])(?:sub)?reddit(?![a-z])",
+      "reason": "Reddit (and its subreddit listings) as a place feeds come from: a feed source, not a platform of the simulation. Declared exception D2; it may be externalized later."
+    },
+    {
+      "path": "y_web/src/models/admin.py",
+      "ignore": "(?i)(?<![A-Za-z])(?:sub)?reddit(?![a-z])|(?<![A-Za-z])forum_(?:chat_sessions|chat_messages|rss_feed_resources|image_feed_resources)(?![a-z_])",
+      "reason": "Reddit (and its subreddit listings) as a place feeds come from: a feed source, not a platform of the simulation. Declared exception D2; it may be externalized later. Also the physical names of the forum_chat_* and forum_*_feed_resources tables, which stay as they are in every database already created (D1: no table rename)."
+    },
+    {
+      "path": "y_web/src/models/experiment.py",
+      "ignore": "(?i)(?<![A-Za-z])(?:sub)?reddit(?![a-z])|(?<![A-Za-z])forum_(?:chat_sessions|chat_messages|rss_feed_resources|image_feed_resources)(?![a-z_])",
+      "reason": "Reddit (and its subreddit listings) as a place feeds come from: a feed source, not a platform of the simulation. Declared exception D2; it may be externalized later. Also the physical names of the forum_chat_* and forum_*_feed_resources tables, which stay as they are in every database already created (D1: no table rename)."
+    },
+    {
+      "path": "y_web/src/experiment/schema.py",
+      "ignore": "(?i)(?<![A-Za-z])(?:sub)?reddit(?![a-z])|(?<![A-Za-z])forum_(?:chat_sessions|chat_messages|rss_feed_resources|image_feed_resources)(?![a-z_])",
+      "reason": "Reddit (and its subreddit listings) as a place feeds come from: a feed source, not a platform of the simulation. Declared exception D2; it may be externalized later. Also the physical names of the forum_chat_* and forum_*_feed_resources tables, which stay as they are in every database already created (D1: no table rename)."
+    },
+    {
+      "path": "y_web/static/assets/css/app.css",
+      "ignore": "(?i)(?<![A-Za-z])(?:sub)?reddit(?![a-z])|mdi-forum(?:-outline)?",
+      "reason": "Names of two glyphs of the vendored Material Design Icons font (mdi-forum, mdi-reddit): the font's own class names, not platform code."
+    }
+  ]
+}

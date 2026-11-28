@@ -5,14 +5,19 @@ Provides functions to fetch and parse RSS feeds for news article extraction
 and content generation in the social media simulation.
 """
 
-from urllib.parse import urlparse
+from urllib.error import HTTPError, URLError
 
 import feedparser
 import requests
 
-# Reddit answers 403 to browser-like (and to feedparser's default) User-Agents
-# sent by scripts; this is the descriptive one the simulation client uses.
-REDDIT_FEED_USER_AGENT = "YSocial/1.0 RSS Feed Reader"
+from y_web.src.commons.reddit_feeds import (  # noqa: F401
+    REDDIT_FEED_USER_AGENT,
+    is_reddit_feed_url,
+    normalize_subreddit,
+    parse_json_listing,
+    request_variants,
+)
+
 BROWSER_FEED_HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
@@ -22,35 +27,16 @@ BROWSER_FEED_HEADERS = {
 }
 
 
-def is_reddit_feed_url(feed_url):
-    host = (urlparse(feed_url).hostname or "").lower()
-    return host == "reddit.com" or host.endswith(".reddit.com")
-
-
 def feed_request_variants(feed_url, browser_headers=None):
     """(url, headers) attempts for a feed.
 
-    Reddit feeds are asked with the descriptive User-Agent (then through
-    old.reddit.com, then with browser-like headers); other sites keep the
-    browser-like headers that avoid generic blocks.
+    Sites that block scripts have their own sequence of attempts; the others keep the browser-like headers that
+    avoid generic blocks.
     """
     browser_headers = browser_headers or BROWSER_FEED_HEADERS
     if not is_reddit_feed_url(feed_url):
         return [(feed_url, browser_headers)]
-
-    parsed = urlparse(feed_url)
-    accept = (
-        "application/json, application/rss+xml;q=0.9, application/xml;q=0.8, */*;q=0.5"
-        if parsed.path.lower().endswith(".json")
-        else "application/rss+xml, application/xml;q=0.9, text/xml;q=0.8, */*;q=0.5"
-    )
-    descriptive = {"User-Agent": REDDIT_FEED_USER_AGENT, "Accept": accept}
-    old_url = parsed._replace(netloc="old.reddit.com").geturl()
-    variants = [(feed_url, descriptive)]
-    if old_url != feed_url:
-        variants.append((old_url, descriptive))
-    variants.append((feed_url, {**browser_headers, "Accept": accept}))
-    return variants
+    return request_variants(feed_url, browser_headers)
 
 
 def fetch_feed_content(feed_url, timeout=15):
@@ -92,3 +78,86 @@ def get_feed(url):
             pass
 
     return res
+
+
+def normalize_image_feed_item(item):
+    """Normalize an image feed definition."""
+    if not isinstance(item, dict):
+        return None
+
+    subreddit = normalize_subreddit(item.get("subreddit", ""))
+    if not subreddit:
+        return None
+
+    interests = item.get("interests") or []
+    if not isinstance(interests, list):
+        interests = [interests]
+
+    cleaned_interests = []
+    seen_interests = set()
+    for interest in interests:
+        label = str(interest).strip()
+        if not label or label in seen_interests:
+            continue
+        seen_interests.add(label)
+        cleaned_interests.append(label)
+
+    return {"subreddit": subreddit, "interests": cleaned_interests}
+
+
+def normalize_image_feeds_payload(feeds):
+    """Validate and sanitize the stored image feeds payload."""
+    if not isinstance(feeds, list):
+        raise ValueError("Image feeds payload must be a JSON array.")
+
+    normalized_feeds = []
+    seen_subreddits = set()
+    for item in feeds:
+        normalized = normalize_image_feed_item(item)
+        if normalized is None:
+            continue
+        subreddit = (
+            str(normalized.get("subreddit")).strip().lower()
+            if isinstance(normalized, dict)
+            else ""
+        )
+        if not subreddit:
+            continue
+        if subreddit in seen_subreddits:
+            continue
+        seen_subreddits.add(subreddit)
+        normalized_feeds.append(normalized)
+
+    return normalized_feeds
+
+
+def read_feed_with_headers(feed_url):
+    """Fetch a feed with explicit headers to avoid upstream blocks."""
+    last_http_error = None
+    for url, headers in feed_request_variants(feed_url, BROWSER_FEED_HEADERS):
+        try:
+            response = requests.get(
+                url, headers=headers, timeout=15, allow_redirects=True
+            )
+            if response.status_code in (403, 429) and is_reddit_feed_url(feed_url):
+                last_http_error = response
+                continue  # try the next variant
+            response.raise_for_status()
+            return response.content
+        except requests.HTTPError as exc:
+            response = exc.response
+            if response is not None:
+                raise HTTPError(
+                    feed_url,
+                    response.status_code,
+                    response.reason,
+                    response.headers,
+                    None,
+                ) from exc
+            raise
+        except requests.RequestException as exc:
+            raise URLError(str(exc)) from exc
+    response = last_http_error
+    raise HTTPError(
+        feed_url, response.status_code, response.reason, response.headers, None
+    )

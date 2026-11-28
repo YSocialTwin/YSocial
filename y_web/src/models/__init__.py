@@ -33,10 +33,9 @@ from y_web.src.models.admin import (
     ExperimentScheduleLog,
     ExperimentScheduleStatus,
     Exps,
-    ForumImageFeedResource,
-    ForumRssFeedResource,
     FrontendAddsOnExpModuleSettings,
     HpcMonitorSettings,
+    ImageFeedResource,
     Jupyter_instances,
     LogFileOffset,
     Ollama_Pull,
@@ -50,6 +49,7 @@ from y_web.src.models.admin import (
     Population,
     Population_Experiment,
     ReleaseInfo,
+    RssFeedResource,
     ServerLogMetrics,
     SignupSettings,
     SignupTarget,
@@ -80,10 +80,10 @@ from y_web.src.models.experiment import (  # noqa: F401
     Agent_Opinion,
     Article_topics,
     Articles,
+    ChatMessage,
+    ChatSession,
     Emotions,
     Follow,
-    ForumChatMessage,
-    ForumChatSession,
     Hashtags,
     ImagePosts,
     Images,
@@ -108,7 +108,7 @@ from y_web.src.models.experiment import (  # noqa: F401
     Websites,
 )
 
-# ids and ``seq`` of the rows written into databases that do not number them (YForum): see models/opaque_insert.py
+# ids and ``seq`` of the rows written into databases that do not number them (some HPC runtimes): see models/opaque_insert.py
 from y_web.src.models.opaque_insert import (
     install as _install_opaque_insert,
 )  # noqa: E402

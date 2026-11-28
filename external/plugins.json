@@ -41,6 +41,16 @@
       "repository_url": "https://github.com/YSocialTwin/YClientReddit"
     },
     {
+      "plugin_name": "YCreator",
+      "category": "Simulation Runtime Stack",
+      "group": "HPC",
+      "description": "Simulation runtime for creator-economy experiments: creators publish free and paid content, fans subscribe, tip and write, and a double-entry ledger of virtual credits keeps every transfer verifiable.",
+      "authors": [
+        "YSocialTwin"
+      ],
+      "repository_url": "https://github.com/YSocialTwin/YCreator"
+    },
+    {
       "plugin_name": "YDating",
       "category": "Simulation Runtime Stack",
       "group": "HPC",

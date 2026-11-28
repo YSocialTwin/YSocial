@@ -43,39 +43,6 @@
             { selector: '[data-tut="experiment-deployments"]', title: '@heading', description: 'The experiments where this population is deployed.', position: 'auto' },
             { selector: '[data-tut="assigned-agents"]', title: '@heading', description: 'The agents that belong to the population.', position: 'auto' }
         ],
-        dating_analytics: [
-            { selector: '[data-tut="analytics-state"]', title: 'Analytics data', description: 'When the derived data were last built. Refresh them to read the latest rounds of a running experiment; the run itself is never modified.', position: 'auto' },
-            { selector: '[data-tut="run-totals"]', title: '@heading', description: 'Headline figures of the run: agents, matches, date proposals, exits and paused profiles.', position: 'auto' },
-            { selector: '[data-tut="recommenders"]', title: '@heading', description: 'Exposure and outcome of each recommender model: like rate, matches per stack and how unequal the exposure is.', position: 'auto' },
-            { selector: '[data-tut="day-by-day"]', title: '@heading', description: 'The run day by day: swipes, matches, messages and dates.', position: 'auto' },
-            { selector: '[data-tut="date-funnel"]', title: '@heading', description: 'From proposal to outcome: how many dates were proposed, accepted, declined or expired.', position: 'auto' },
-            { selector: '[data-tut="exits"]', title: '@heading', description: 'Who left and why: success (a couple formed) or frustration (churn).', position: 'auto' },
-            { selector: '[data-tut="export"]', title: '@heading', description: 'Download any derived table as CSV, or everything in one ZIP together with the field map.', position: 'auto' },
-            { selector: '[data-tut="compare"]', title: '@heading', description: 'Compare this run with another dating experiment. The comparison is clean when population and seed are the same and only the recommender differs.', position: 'auto' }
-        ],
-        dating_analytics_compare: [
-            { selector: '#dating-compare', title: 'Comparison', description: 'The two experiments side by side, metric by metric.', position: 'auto' }
-        ],
-        dating_participants: [
-            { selector: '#dating-gateway-status', title: 'Gateway', description: 'Whether the local gateway that carries the actions of the people to the run is answering.', position: 'auto' },
-            { selector: '#dating-humans', title: 'Participants', description: 'The users assigned to this experiment who can play: whether they have entered and what they have done so far.', position: 'auto' }
-        ],
-        dating_settings: [
-            { selector: '#box-dating-settings', title: '@heading', description: 'The rules shared by every client of the experiment: the default recommender and the parameters of each model, quotas, chats and dates. You can edit them whenever the experiment is not running.', position: 'auto' }
-        ],
-        clients_dating: [
-            { selector: '#box-new-client', title: '@heading', description: 'Choose the population and how long the client runs (30 days by default), then the models: language model, image model and recommender. The other settings have defaults that follow whether the experiment uses language models.', position: 'auto' }
-        ],
-        client_details_dating: [
-            { selector: '#box-extend-simulation', title: '@heading', description: 'Add days to the total length of the client, then start it again: it continues from where it stopped.', position: 'auto' },
-            { selector: '#box-client-settings', title: '@heading', description: 'The settings of the agents of this client. They can be changed while the client is stopped.', position: 'auto' }
-        ],
-        prompts_dating: [
-            { selector: '[data-tut="dating-prompts"]', title: '@heading', description: 'The prompts the agents use. You can reword them for this experiment; the hash of each prompt is recorded with the run.', position: 'auto' }
-        ],
-        prompts_im: [
-            { selector: '[data-tut="im-prompts"]', title: '@heading', description: 'The prompts the agents use in the chats. You can reword them for this experiment; only the prompts you change are saved.', position: 'auto' }
-        ],
         download_notifications: [
             { selector: '[data-tut="notifications"]', title: '@heading', description: 'History of exports and background jobs: status, download links and the experiments involved. Mark entries as read or remove them.', position: 'auto' }
         ],
@@ -94,18 +61,8 @@
             { selector: '[data-tut="operation-log"]', title: '@heading', description: 'Output of the install, update and validation operations run on this component. Check it when an operation fails.', position: 'auto' }
         ],
         feed_limits: [
-            { selector: '[data-tut="feed-retrieval-limits"]', title: '@heading', description: 'Limits on how much content is retrieved from RSS feeds, Reddit and the database fallback during forum simulations.', position: 'auto' },
+            { selector: '[data-tut="feed-retrieval-limits"]', title: '@heading', description: 'Limits on how much content is retrieved from RSS feeds, Reddit and the database fallback during simulations.', position: 'auto' },
             { selector: '[data-tut="quick-reference-guide"]', title: '@heading', description: 'Advice on when to raise or keep the defaults.', position: 'auto' }
-        ],
-        forum_image_resources: [
-            { selector: '[data-tut="reusable-forum-image-resources"]', title: '@heading', description: 'Add image sources (feeds or subreddits) once and reuse them in every forum experiment. Validate a source before saving it.', position: 'auto' },
-            { selector: '[data-tut="usage"]', title: '@heading', description: 'How the saved image resources are used by forum experiments.', position: 'auto' },
-            { selector: '[data-tut="saved-image-resources"]', title: '@heading', description: 'The image resources already saved. Remove the ones you no longer need.', position: 'auto' }
-        ],
-        forum_rss_resources: [
-            { selector: '[data-tut="reusable-forum-rss-resources"]', title: '@heading', description: 'Add RSS or Reddit feeds once and reuse them in every forum experiment. Validate a feed before saving it.', position: 'auto' },
-            { selector: '[data-tut="usage"]', title: '@heading', description: 'How the saved feeds are used by forum experiments.', position: 'auto' },
-            { selector: '[data-tut="saved-rss-resources"]', title: '@heading', description: 'The feeds already saved. Remove the ones you no longer need.', position: 'auto' }
         ],
         frontend_settings: [
             { selector: '[data-tut="user-interactions"]', title: '@heading', description: 'Choose which interactions the web interface offers to users: reactions, sharing, comments and more.', position: 'auto' },
@@ -114,8 +71,13 @@
             { selector: '[id^="box-suite-"]', title: 'Plugin settings', description: 'Settings added by the installed plugins. They only apply when the plugin is active.', position: 'auto' }
         ],
         image_feeds: [
-            { selector: '[data-tut="forum-image-feed-assignment"]', title: '@heading', description: 'Select which reusable image resources this forum experiment may use.', position: 'auto' },
+            { selector: '[data-tut="image-feed-assignment"]', title: '@heading', description: 'Select which reusable image resources this experiment may use.', position: 'auto' },
             { selector: '[data-tut="assignment-notes"]', title: '@heading', description: 'Notes about how resources are shared across experiments.', position: 'auto' }
+        ],
+        image_resources: [
+            { selector: '[data-tut="reusable-image-resources"]', title: '@heading', description: 'Add image sources (feeds or subreddits) once and reuse them in every experiment. Validate a source before saving it.', position: 'auto' },
+            { selector: '[data-tut="usage"]', title: '@heading', description: 'How the saved image resources are used by experiments.', position: 'auto' },
+            { selector: '[data-tut="saved-image-resources"]', title: '@heading', description: 'The image resources already saved. Remove the ones you no longer need.', position: 'auto' }
         ],
         jupyter: [
             { selector: '.jupyter-container', title: 'Analytical environment', description: 'JupyterLab embedded in the dashboard: open the notebooks of the experiment and analyse its data without leaving the page.', position: 'auto' }
@@ -155,8 +117,13 @@
             { selector: '[data-tut="hpc-prompts-guide"]', title: '@heading', description: 'Reminders on placeholders and how the prompts are combined.', position: 'auto' }
         ],
         rss_feeds: [
-            { selector: '[data-tut="forum-rss-feed-assignment"]', title: '@heading', description: 'Select which reusable RSS resources this forum experiment may use.', position: 'auto' },
+            { selector: '[data-tut="rss-feed-assignment"]', title: '@heading', description: 'Select which reusable RSS resources this experiment may use.', position: 'auto' },
             { selector: '[data-tut="assignment-notes"]', title: '@heading', description: 'Notes about how feeds are shared across experiments.', position: 'auto' }
+        ],
+        rss_resources: [
+            { selector: '[data-tut="reusable-rss-resources"]', title: '@heading', description: 'Add RSS or Reddit feeds once and reuse them in every experiment. Validate a feed before saving it.', position: 'auto' },
+            { selector: '[data-tut="usage"]', title: '@heading', description: 'How the saved feeds are used by experiments.', position: 'auto' },
+            { selector: '[data-tut="saved-rss-resources"]', title: '@heading', description: 'The feeds already saved. Remove the ones you no longer need.', position: 'auto' }
         ],
         stress_reward_evolution: [
             { selector: '[data-tut="temporal-controls"]', title: '@heading', description: 'Replay the simulation over time: press play, change the speed, and every chart follows the selected moment.', position: 'auto' },
@@ -182,10 +149,8 @@
 
     // pages built from the same template family share one tour
     var aliases = {
-        opinion_configuration_forum: 'opinion_configuration',
         opinion_configuration_hpc: 'opinion_configuration',
-        opinion_configuration_im: 'opinion_configuration',
-        prompts_forum: 'prompts'
+        opinion_configuration_im: 'opinion_configuration'
     };
     Object.keys(aliases).forEach(function (k) { pages[k] = pages[aliases[k]]; });
 

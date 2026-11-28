@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+from y_web.tests._platform_repos import forum_file, requires_platform
+
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 from types import SimpleNamespace
 
@@ -11,12 +13,12 @@ pytestmark = pytest.mark.unit
 
 
 def test_forum_chat_models_are_bound_to_experiment_db():
-    from y_web.src.models import ForumChatMessage, ForumChatSession
+    from y_web.src.models import ChatMessage, ChatSession
 
-    assert ForumChatSession.__bind_key__ == "db_exp"
-    assert ForumChatSession.__tablename__ == "forum_chat_sessions"
-    assert ForumChatMessage.__bind_key__ == "db_exp"
-    assert ForumChatMessage.__tablename__ == "forum_chat_messages"
+    assert ChatSession.__bind_key__ == "db_exp"
+    assert ChatSession.__tablename__ == "forum_chat_sessions"
+    assert ChatMessage.__bind_key__ == "db_exp"
+    assert ChatMessage.__tablename__ == "forum_chat_messages"
 
 
 def test_forum_chat_schema_tables_registered():
@@ -28,6 +30,7 @@ def test_forum_chat_schema_tables_registered():
     assert "forum_chat_messages" in schema._POSTGRES_TABLES
 
 
+@requires_platform("YServerReddit")
 def test_forum_chat_payload_helpers_include_expected_fields():
     from y_web.routes.api import reddit
 
@@ -58,6 +61,7 @@ def test_forum_chat_payload_helpers_include_expected_fields():
     assert payload["messages"][0]["content"] == "Hello"
 
 
+@requires_platform("YServerReddit")
 def test_forum_chat_memory_query_uses_latest_message_and_recent_history():
     from y_web.routes.api import reddit
 
@@ -85,6 +89,7 @@ def test_forum_chat_memory_query_uses_latest_message_and_recent_history():
     assert "library vote" in query
 
 
+@requires_platform("YServerReddit")
 def test_forum_chat_reply_strips_hashtags():
     from y_web.routes.api import reddit
 
@@ -97,6 +102,7 @@ def test_forum_chat_reply_strips_hashtags():
     assert "war" in cleaned
 
 
+@requires_platform("YServerReddit")
 def test_forum_chat_routes_are_exposed():
     from y_web.routes.api import reddit
 
@@ -126,21 +132,18 @@ def test_forum_chat_routes_are_exposed():
     assert "memory_query_text" in route_source
 
 
+@requires_platform("YForum")
 def test_chat_component_is_reusable_and_mounted_on_feed_and_thread():
     panel_template = Path(
-        str(_REPO_ROOT / "y_web/templates/forum/components/chat_panel.html")
+        forum_file("y_web/templates/forum/components/chat_panel.html")
     ).read_text()
-    feed_template = Path(
-        str(_REPO_ROOT / "y_web/templates/forum/feed.html")
-    ).read_text()
-    thread_template = Path(
-        str(_REPO_ROOT / "y_web/templates/forum/thread.html")
-    ).read_text()
+    feed_template = Path(forum_file("y_web/templates/forum/feed.html")).read_text()
+    thread_template = Path(forum_file("y_web/templates/forum/thread.html")).read_text()
     profile_template = Path(
-        str(_REPO_ROOT / "y_web/templates/forum/profile.html")
+        forum_file("y_web/templates/forum/profile.html")
     ).read_text()
     notifications_template = Path(
-        str(_REPO_ROOT / "y_web/templates/forum/notifications.html")
+        forum_file("y_web/templates/forum/notifications.html")
     ).read_text()
 
     assert 'id="forum-chat-panel"' in panel_template
@@ -151,14 +154,17 @@ def test_chat_component_is_reusable_and_mounted_on_feed_and_thread():
     assert "{% if forum_memory_enabled %}" in thread_template
     assert "{% if forum_memory_enabled %}" in profile_template
     assert "{% if forum_memory_enabled %}" in notifications_template
-    assert '{% include "forum/components/chat_panel.html" %}' in feed_template
-    assert '{% include "forum/components/chat_panel.html" %}' in thread_template
-    assert '{% include "forum/components/chat_panel.html" %}' in profile_template
-    assert '{% include "forum/components/chat_panel.html" %}' in notifications_template
-    assert "assets/js/reddit/forum-chat.js" in feed_template
-    assert "assets/js/reddit/forum-chat.js" in thread_template
-    assert "assets/js/reddit/forum-chat.js" in profile_template
-    assert "assets/js/reddit/forum-chat.js" in notifications_template
+    assert '{% include "@forum/forum/components/chat_panel.html" %}' in feed_template
+    assert '{% include "@forum/forum/components/chat_panel.html" %}' in thread_template
+    assert '{% include "@forum/forum/components/chat_panel.html" %}' in profile_template
+    assert (
+        '{% include "@forum/forum/components/chat_panel.html" %}'
+        in notifications_template
+    )
+    assert "js/forum-chat.js" in feed_template
+    assert "js/forum-chat.js" in thread_template
+    assert "js/forum-chat.js" in profile_template
+    assert "js/forum-chat.js" in notifications_template
     assert "forum-profile-follow-btn" in profile_template
     assert (
         "/{{ exp_id }}/follow/{{ user['user_data']['id'] }}/{{ logged_id }}"
@@ -168,7 +174,7 @@ def test_chat_component_is_reusable_and_mounted_on_feed_and_thread():
 
 def test_forum_chat_js_escapes_rendered_content():
     js_source = Path(
-        str(_REPO_ROOT / "y_web/static/assets/js/reddit/forum-chat.js")
+        forum_file("y_web/static/assets/js/reddit/forum-chat.js")
     ).read_text()
 
     assert "function escapeHtml" in js_source
@@ -197,14 +203,19 @@ def test_forum_profile_posts_include_community_metadata_and_feed_type():
     common_source = Path(str(_REPO_ROOT / "y_web/routes/social/common.py")).read_text()
 
     assert '"primary_community": primary_community' in posts_source
-    assert '"display_time": display_time if is_forum else None' in posts_source
+    assert '"display_time": display_time if has_threads else None' in posts_source
     assert (
-        "article_preview = _resolve_article(article) if is_forum else None"
+        "article_preview = threads.article(article) if has_threads else None"
         in posts_source
     )
-    assert "_primary_community_payload(article_preview, topics)" in posts_source
+    assert "threads.community(article_preview, topics)" in posts_source
     assert (
         "rp = get_user_recent_posts(user_id, page, 10, mode, logged_id, exp_id)"
         in common_source
     )
-    assert 'feed_type="new"' in common_source
+    # the forum shows the profile itself: its page (in the platform) opens on the "new" feed
+    from y_web.platforms import registry
+
+    for provider in (p for p in registry.all_providers() if p.key == "forum"):
+        profile = (provider.package_dir / "profile.py").read_text()
+        assert 'feed_type="new"' in profile

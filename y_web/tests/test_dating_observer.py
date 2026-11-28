@@ -6,6 +6,7 @@ import uuid
 
 import pytest
 
+from y_web.tests._platform_repos import platform_static_path, platform_template
 from y_web.tests.dating_fixture import SENTINELS, build_dating_db
 from y_web.tests.test_im_admin_pages import im_app  # noqa: F401
 
@@ -187,17 +188,18 @@ def test_page_chrome_is_accessible_without_the_simulation_banner(observer):
 
 def test_dating_frontend_settings_are_declared():
     from y_web.routes.admin.sub.experiments import _frontend_settings as fs
-    from y_web.src.experiment.frontend_defaults import DEFAULT_SETTINGS
+    from y_web.src.experiment.frontend_defaults import defaults_for
 
     keys = {
         "dating_allow_time_travel",
         "dating_public_observer_enabled",
         "dating_poll_seconds",
     }
-    assert "dating" in fs.SUPPORTED_PLATFORMS
+    assert "dating" in fs.supported_platforms()
     assert keys <= set(fs.capabilities_for("dating"))
-    assert keys <= set(DEFAULT_SETTINGS)
-    assert fs._INT_RANGES["dating_poll_seconds"] == (1, 60)
+    assert keys <= set(defaults_for("dating"))
+    poll = {s.key: s for s in fs.declared_settings("dating")}["dating_poll_seconds"]
+    assert (poll.minimum, poll.maximum) == (1, 60)
 
 
 def _reader(tmp_path):
@@ -253,13 +255,13 @@ def test_the_profile_page_has_the_gallery_and_the_reveal_script():
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[1]
-    page = (root / "templates" / "dating" / "profile.html").read_text(encoding="utf-8")
+    page = platform_template("YDating", "participant/profile.html")
     for marker in ("dt-pf-hero", "data-lightbox", "dt-reveal", "dating-profile.js"):
         assert marker in page
-    assert "{% block scripts %}" in (
-        root / "templates" / "dating" / "base.html"
-    ).read_text(encoding="utf-8")
-    script = (root / "static" / "assets" / "js" / "dating-profile.js").read_text(
+    assert "{% block scripts %}" in platform_template(
+        "YDating", "participant/base.html"
+    )
+    script = platform_static_path("YDating", "js/dating-profile.js").read_text(
         encoding="utf-8"
     )
     assert "IntersectionObserver" in script and "Escape" in script
@@ -269,9 +271,9 @@ def test_the_dating_pages_use_the_y_favicon_in_the_platform_colour():
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[1]
-    base = (root / "templates" / "dating" / "base.html").read_text(encoding="utf-8")
-    assert "assets/img/favicon_rose.png" in base
-    assert (root / "static" / "assets" / "img" / "favicon_rose.png").is_file()
+    base = platform_template("YDating", "participant/base.html")
+    assert "favicon_rose.png" in base
+    assert platform_static_path("YDating", "img/favicon_rose.png").is_file()
 
 
 def test_matches_report_how_each_match_went_and_staff_get_lifecycle_stats(tmp_path):

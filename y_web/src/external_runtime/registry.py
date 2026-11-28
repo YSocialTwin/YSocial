@@ -19,30 +19,11 @@ from y_web.src.system.path_utils import get_resource_path, get_writable_path
 # Texts of the plugin list that live in this module or in repositories without a
 # translation catalog of their own. They are only declared here (for extraction);
 # the plugin pages translate them when they are shown.
-RUNTIME_TEXTS = (
+_GENERIC_TEXTS = (
     N_("Simulation Runtime Stack"),
     N_("Agent Extensions"),
     N_("Frontend Extensions"),
     N_("Backend Extensions"),
-    N_("Runs the agents of a microblogging simulation (client side)."),
-    N_("Hosts the microblogging platform the agents interact with (server side)."),
-    N_("Runs the agents of a forum simulation (client side)."),
-    N_("Hosts the forum platform the agents interact with (server side)."),
-    N_(
-        "Simulation runtime for photo-sharing experiments, with an Instagram-like platform."
-    ),
-    N_(
-        "Simulation runtime for instant-messaging experiments, with Telegram-like chats, groups, channels and forum topics."
-    ),
-    N_(
-        "Simulation runtime for Tinder-like dating experiments: profiles, swipes, mutual matches, private conversations and interchangeable matching recommenders."
-    ),
-    N_(
-        "Ray-based runtime for microblogging experiments (posts, timelines, follows) built for large-scale simulations, on a single machine or on HPC clusters."
-    ),
-    N_(
-        "Ray runtime for Reddit-style forum experiments: threads, comments, votes, follows and interchangeable content recommenders on HPC clusters."
-    ),
     N_(
         "SDK and coordinator of the World Simulation: synchronises several platform experiments on one clock and moves agents, attention and cross-posts between them."
     ),
@@ -50,6 +31,21 @@ RUNTIME_TEXTS = (
         "Gives simulated agents a memory of past interactions: relationship history, thread continuity and conversation cues used when they reply."
     ),
 )
+
+
+def runtime_texts():
+    """Generic texts plus those declared by the installed platforms (``catalog_texts``)."""
+    from y_web.platforms import registry as platforms
+
+    declared = tuple(t for p in platforms.all_providers() for t in p.catalog_texts)
+    return declared + _GENERIC_TEXTS
+
+
+def __getattr__(name):
+    if name == "RUNTIME_TEXTS":
+        return runtime_texts()
+    raise AttributeError(name)
+
 
 ROOT = Path(get_writable_path())
 EXTERNAL_DIR = ROOT / "external"
@@ -187,6 +183,7 @@ def _builtin_spec(entry: dict) -> ExternalRuntimeSpec:
         is_private=bool(entry.get("private", True)),
         visible_to_usernames=tuple(entry.get("visible_to_usernames", ())),
         description=str(entry.get("description") or "").strip(),
+        min_ysocial_version=entry.get("min_ysocial_version"),
     )
 
 
@@ -206,6 +203,25 @@ _CATALOG_SPECS: dict[str, ExternalRuntimeSpec] = {}
 _CATALOG_LOCK = threading.Lock()
 
 
+# Repositories found in the external folder that no catalog lists (a platform dropped in by hand): they are
+# community plugins, found by what they declare (see ``y_web.platforms.discovery``).
+_LOCAL_SPECS: dict[str, ExternalRuntimeSpec] = {}
+
+
+def add_local_spec(spec: ExternalRuntimeSpec) -> None:
+    """Add a repository found on disk; a built-in or catalog key is never shadowed."""
+    if spec.key in SUPPORTED_EXTERNAL_REPOS:
+        return
+    with _CATALOG_LOCK:
+        if spec.key not in _CATALOG_SPECS:
+            _LOCAL_SPECS[spec.key] = spec
+
+
+def remove_local_specs() -> None:
+    with _CATALOG_LOCK:
+        _LOCAL_SPECS.clear()
+
+
 def set_catalog_specs(specs: dict[str, ExternalRuntimeSpec]) -> None:
     """Replace the registry-provided specs (built-in keys are never shadowed)."""
     clean = {k: v for k, v in specs.items() if k not in SUPPORTED_EXTERNAL_REPOS}
@@ -217,7 +233,7 @@ def set_catalog_specs(specs: dict[str, ExternalRuntimeSpec]) -> None:
 def supported_repos() -> dict[str, ExternalRuntimeSpec]:
     """Snapshot of the built-in repositories plus the registry-provided ones."""
     with _CATALOG_LOCK:
-        extra = dict(_CATALOG_SPECS)
+        extra = {**_LOCAL_SPECS, **_CATALOG_SPECS}
     merged = dict(SUPPORTED_EXTERNAL_REPOS)
     merged.update(extra)
     return merged
@@ -234,18 +250,18 @@ def grouped_runtime_specs() -> list[tuple[str, str, Sequence[ExternalRuntimeSpec
         groups.setdefault(spec.group, []).append(spec)
         labels[spec.group] = spec.group_label
 
-    ordered_groups = [
-        "microblogging",
-        "forum",
-        "photo_sharing",
-        "instant_messaging",
-        "dating",
+    from y_web.platforms import registry as platforms
+
+    # the platforms come first, in the order of the menu; the groups after them are the extensions of the application
+    ordered_groups = [p.key for p in platforms.providers()] + [
         "hpc",
         "federation",
         "agent_plugins",
         "frontend_plugins",
         "backend_settings",
     ]
+    # the groups of platforms this list does not know follow the known ones (nothing is left out)
+    ordered_groups += [key for key in groups if key not in ordered_groups]
     return [
         (group_key, labels[group_key], tuple(groups.get(group_key, [])))
         for group_key in ordered_groups
@@ -577,7 +593,7 @@ def runtime_visible_to_user(spec: ExternalRuntimeSpec, admin_user) -> bool:
     # User-reported gap (2026-10-08): "when the new flag -e is not
     # specified private plugins that are already installed are still
     # visible". Root cause -- every repo actually marked private in this
-    # registry (photo_sharing, reactive_agents, frontend_adds_on,
+    # registry (reactive_agents, frontend_adds_on,
     # scenario_design) ships with an empty visible_to_usernames and no
     # override, so every request here used to fall through to "any admin
     # sees it", which defeated --development entirely for the normal

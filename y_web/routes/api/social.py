@@ -9,6 +9,7 @@ from flask_login import current_user, login_required
 from sqlalchemy import select
 
 from y_web import db, prompt_store
+from y_web.platforms import registry as platforms
 from y_web.routes.api.interview._facts import (
     _build_facts_snapshot,
     _format_facts_pack,
@@ -38,10 +39,10 @@ from y_web.routes.social.helpers import _experiment_memory_enabled
 from y_web.src.experiment.helpers import ensure_experiment_user
 from y_web.src.models import (
     Admin_users,
+    ChatMessage,
+    ChatSession,
     Exps,
     Follow,
-    ForumChatMessage,
-    ForumChatSession,
     User_mgmt,
 )
 from y_web.src.system import prompt_packs
@@ -64,16 +65,14 @@ def _json_error(message: str, status: int = 400):
 
 def _social_chat_owner_user(exp: Exps) -> User_mgmt | None:
     username = getattr(current_user, "username", "") or ""
-    is_photo = (
-        str(getattr(exp, "platform_type", "") or "").strip().lower() == "photo_sharing"
-    )
+    participant_is_account = platforms.resolve(exp).participant_is_account
     db_path = _experiment_sqlite_db_path(exp)
-    if is_photo and username and username.lower() == "admin":
-        selected_user_id = str(
-            session.get("photo_view_user_id")
-            or session.get("photo_switch_user_id")
-            or ""
-        ).strip()
+    if participant_is_account and username and username.lower() == "admin":
+        selected_user_id = ""
+        for key in platforms.resolve(exp).admin_view_session_keys:
+            selected_user_id = str(session.get(key) or "").strip()
+            if selected_user_id:
+                break
         if selected_user_id:
             try:
                 selected_user = _load_experiment_user_sqlite(exp, selected_user_id)
@@ -99,7 +98,7 @@ def _social_chat_owner_user(exp: Exps) -> User_mgmt | None:
         except Exception:
             pass
 
-    if is_photo:
+    if participant_is_account:
         try:
             created_user, _created = ensure_experiment_user(
                 exp,
@@ -141,9 +140,7 @@ def _social_chat_followed_agent_ids(exp: Exps, owner_user_id) -> set:
     followed_ids: set = set()
     latest_actions: dict = {}
     db_path = _experiment_sqlite_db_path(exp)
-    is_photo = (
-        str(getattr(exp, "platform_type", "") or "").strip().lower() == "photo_sharing"
-    )
+    participant_is_account = platforms.resolve(exp).participant_is_account
 
     def _mark_active(target_id, action):
         target_id = _coerce_experiment_user_id(target_id)
@@ -151,7 +148,7 @@ def _social_chat_followed_agent_ids(exp: Exps, owner_user_id) -> set:
             return
         latest_actions[target_id] = str(action or "").strip().lower()
 
-    if is_photo and db_path is not None and db_path.exists():
+    if participant_is_account and db_path is not None and db_path.exists():
         try:
             import sqlite3
 
@@ -281,7 +278,7 @@ def _social_chat_admin_user(exp: Exps) -> Admin_users | None:
     ).first()
 
 
-def _social_chat_message_payload(message: ForumChatMessage) -> dict:
+def _social_chat_message_payload(message: ChatMessage) -> dict:
     return {
         "id": int(message.id),
         "role": str(message.role or ""),
@@ -290,7 +287,7 @@ def _social_chat_message_payload(message: ForumChatMessage) -> dict:
     }
 
 
-def _social_chat_peer_user_id(session: ForumChatSession, owner_user_id) -> str:
+def _social_chat_peer_user_id(session: ChatSession, owner_user_id) -> str:
     owner_id = _coerce_experiment_user_id(owner_user_id)
     session_owner_id = _coerce_experiment_user_id(session.owner_user_id)
     session_target_id = _coerce_experiment_user_id(session.target_user_id)
@@ -304,7 +301,7 @@ def _social_chat_peer_user_id(session: ForumChatSession, owner_user_id) -> str:
 
 
 def _social_chat_session_payload(
-    session: ForumChatSession,
+    session: ChatSession,
     *,
     include_messages: bool = False,
     target_user_id=None,
@@ -347,7 +344,7 @@ def _social_chat_session_payload(
 
 def _social_chat_view_payload(
     exp: Exps,
-    session: ForumChatSession,
+    session: ChatSession,
     *,
     owner_user_id,
     include_messages: bool = False,
@@ -357,12 +354,10 @@ def _social_chat_view_payload(
     if not peer_user_id:
         return None
 
-    is_photo = (
-        str(getattr(exp, "platform_type", "") or "").strip().lower() == "photo_sharing"
-    )
+    participant_is_account = platforms.resolve(exp).participant_is_account
     peer_user = (
         _load_experiment_user_sqlite(exp, peer_user_id)
-        if is_photo
+        if participant_is_account
         else db.session.scalars(select(User_mgmt).filter_by(id=peer_user_id)).first()
     )
     if peer_user is not None and getattr(peer_user, "username", None):
@@ -374,7 +369,7 @@ def _social_chat_view_payload(
     peer_profile_pic = ""
     if peer_user is not None:
         peer_profile_pic = _resolve_interview_profile_pic(peer_user, exp)
-    elif is_photo:
+    elif participant_is_account:
         peer_profile_pic = str(session.target_profile_pic or "")
 
     return _social_chat_session_payload(
@@ -396,7 +391,7 @@ def _social_chat_render_memory_pack(snapshot: dict | None) -> str:
 
 
 def _social_chat_build_transcript(
-    session: ForumChatSession,
+    session: ChatSession,
     *,
     max_messages: int = 12,
     assistant_username: str | None = None,
@@ -428,7 +423,7 @@ def _social_chat_build_transcript(
 
 
 def _social_chat_build_memory_query(
-    session: ForumChatSession, latest_user_message: str, *, max_messages: int = 4
+    session: ChatSession, latest_user_message: str, *, max_messages: int = 4
 ) -> str:
     latest = str(latest_user_message or "").strip()
     chunks = []
@@ -444,22 +439,22 @@ def _social_chat_build_memory_query(
         chunks.append(content)
 
     query = " | ".join(chunks).strip(" |")
-    return query or "private microblogging chat context and recent interactions"
+    return query or "private chat context and recent interactions"
 
 
 def _social_chat_upsert_session(
     *, exp: Exps, owner_user: User_mgmt, target_user: User_mgmt
-) -> ForumChatSession:
+) -> ChatSession:
     owner_id = _coerce_experiment_user_id(owner_user.id)
     target_id = _coerce_experiment_user_id(target_user.id)
     session = (
-        ForumChatSession.query.filter(
-            (ForumChatSession.owner_user_id == owner_id)
-            & (ForumChatSession.target_user_id == target_id)
-            | (ForumChatSession.owner_user_id == target_id)
-            & (ForumChatSession.target_user_id == owner_id)
+        ChatSession.query.filter(
+            (ChatSession.owner_user_id == owner_id)
+            & (ChatSession.target_user_id == target_id)
+            | (ChatSession.owner_user_id == target_id)
+            & (ChatSession.target_user_id == owner_id)
         )
-        .order_by(ForumChatSession.updated_at.desc(), ForumChatSession.id.desc())
+        .order_by(ChatSession.updated_at.desc(), ChatSession.id.desc())
         .first()
     )
     if session is not None:
@@ -472,7 +467,7 @@ def _social_chat_upsert_session(
         return session
 
     interests = _get_top_interests_for_user_in_exp(exp, target_user.id)
-    session = ForumChatSession(
+    session = ChatSession(
         owner_user_id=owner_id,
         owner_username=str(owner_user.username or ""),
         target_user_id=target_id,
@@ -486,7 +481,7 @@ def _social_chat_upsert_session(
 
 
 def _social_chat_refresh_runtime_context(
-    *, exp: Exps, target_user: User_mgmt, session: ForumChatSession, query_text: str
+    *, exp: Exps, target_user: User_mgmt, session: ChatSession, query_text: str
 ) -> dict:
     if not session.persona_snapshot:
         interests = _get_top_interests_for_user_in_exp(exp, target_user.id)
@@ -524,12 +519,12 @@ def _social_chat_generate_reply(
     exp: Exps,
     target_user: User_mgmt,
     owner_user: User_mgmt,
-    session: ForumChatSession,
+    session: ChatSession,
     user_message: str,
 ) -> tuple[str, dict]:
     admin_user = _social_chat_admin_user(exp)
     if admin_user is None:
-        raise RuntimeError("No admin runtime is available for microblogging chat.")
+        raise RuntimeError("No admin runtime is available for the chat.")
 
     memory_query = _social_chat_build_memory_query(session, user_message)
     memory_snapshot = _social_chat_refresh_runtime_context(
@@ -636,9 +631,7 @@ def api_social_chat_bootstrap(exp_id: int):
     if exp is None:
         return _json_error("Experiment not found.", 404)
     _ensure_experiment_db_bind(exp)
-    is_photo = (
-        str(getattr(exp, "platform_type", "") or "").strip().lower() == "photo_sharing"
-    )
+    participant_is_account = platforms.resolve(exp).participant_is_account
 
     owner_user = _social_chat_owner_user(exp)
     if owner_user is None:
@@ -648,7 +641,7 @@ def api_social_chat_bootstrap(exp_id: int):
     followed_agent_ids = {
         str(value) for value in followed_agent_ids_raw if str(value).strip()
     }
-    if is_photo:
+    if participant_is_account:
         agents = _social_chat_photo_contacts(exp, owner_id)
     elif isinstance(owner_id, str):
         agents = [
@@ -671,14 +664,14 @@ def api_social_chat_bootstrap(exp_id: int):
         agents_query = agents_query.filter(User_mgmt.user_type != "user")
         agents = agents_query.order_by(User_mgmt.username.asc()).all()
     sessions = (
-        ForumChatSession.query.filter(
-            (ForumChatSession.owner_user_id == owner_id)
-            | (ForumChatSession.target_user_id == owner_id)
+        ChatSession.query.filter(
+            (ChatSession.owner_user_id == owner_id)
+            | (ChatSession.target_user_id == owner_id)
         )
         .order_by(
-            ForumChatSession.last_message_at.desc(),
-            ForumChatSession.updated_at.desc(),
-            ForumChatSession.id.desc(),
+            ChatSession.last_message_at.desc(),
+            ChatSession.updated_at.desc(),
+            ChatSession.id.desc(),
         )
         .all()
     )
@@ -755,9 +748,7 @@ def api_social_chat_open_session(exp_id: int):
     if exp is None:
         return _json_error("Experiment not found.", 404)
     _ensure_experiment_db_bind(exp)
-    is_photo = (
-        str(getattr(exp, "platform_type", "") or "").strip().lower() == "photo_sharing"
-    )
+    participant_is_account = platforms.resolve(exp).participant_is_account
 
     owner_user = _social_chat_owner_user(exp)
     if owner_user is None:
@@ -771,7 +762,11 @@ def api_social_chat_open_session(exp_id: int):
 
     payload = request.get_json(silent=True) or {}
     agent_user_id = _coerce_experiment_user_id(payload.get("agent_user_id"))
-    target_user = _load_experiment_user_sqlite(exp, agent_user_id) if is_photo else None
+    target_user = (
+        _load_experiment_user_sqlite(exp, agent_user_id)
+        if participant_is_account
+        else None
+    )
     if target_user is None:
         target_query = User_mgmt.query.filter(User_mgmt.is_page == 0).filter(
             User_mgmt.id == agent_user_id
@@ -784,23 +779,23 @@ def api_social_chat_open_session(exp_id: int):
         return _json_error("You can chat only with followed agents.", 403)
 
     session = (
-        ForumChatSession.query.filter(
+        ChatSession.query.filter(
             (
-                (ForumChatSession.owner_user_id == owner_id)
+                (ChatSession.owner_user_id == owner_id)
                 & (
-                    ForumChatSession.target_user_id
+                    ChatSession.target_user_id
                     == _coerce_experiment_user_id(target_user.id)
                 )
             )
             | (
                 (
-                    ForumChatSession.owner_user_id
+                    ChatSession.owner_user_id
                     == _coerce_experiment_user_id(target_user.id)
                 )
-                & (ForumChatSession.target_user_id == owner_id)
+                & (ChatSession.target_user_id == owner_id)
             )
         )
-        .order_by(ForumChatSession.updated_at.desc(), ForumChatSession.id.desc())
+        .order_by(ChatSession.updated_at.desc(), ChatSession.id.desc())
         .first()
     )
     if session is None:
@@ -825,9 +820,7 @@ def api_social_chat_get_session(exp_id: int, session_id: int):
     if exp is None:
         return _json_error("Experiment not found.", 404)
     _ensure_experiment_db_bind(exp)
-    is_photo = (
-        str(getattr(exp, "platform_type", "") or "").strip().lower() == "photo_sharing"
-    )
+    participant_is_account = platforms.resolve(exp).participant_is_account
 
     owner_user = _social_chat_owner_user(exp)
     if owner_user is None:
@@ -840,10 +833,10 @@ def api_social_chat_get_session(exp_id: int, session_id: int):
     }
 
     session = (
-        ForumChatSession.query.filter_by(id=int(session_id))
+        ChatSession.query.filter_by(id=int(session_id))
         .filter(
-            (ForumChatSession.owner_user_id == owner_id)
-            | (ForumChatSession.target_user_id == owner_id)
+            (ChatSession.owner_user_id == owner_id)
+            | (ChatSession.target_user_id == owner_id)
         )
         .first()
     )
@@ -870,9 +863,7 @@ def api_social_chat_send_message(exp_id: int, session_id: int):
     if exp is None:
         return _json_error("Experiment not found.", 404)
     _ensure_experiment_db_bind(exp)
-    is_photo = (
-        str(getattr(exp, "platform_type", "") or "").strip().lower() == "photo_sharing"
-    )
+    participant_is_account = platforms.resolve(exp).participant_is_account
 
     owner_user = _social_chat_owner_user(exp)
     if owner_user is None:
@@ -885,10 +876,10 @@ def api_social_chat_send_message(exp_id: int, session_id: int):
     }
 
     session = (
-        ForumChatSession.query.filter_by(id=int(session_id))
+        ChatSession.query.filter_by(id=int(session_id))
         .filter(
-            (ForumChatSession.owner_user_id == owner_id)
-            | (ForumChatSession.target_user_id == owner_id)
+            (ChatSession.owner_user_id == owner_id)
+            | (ChatSession.target_user_id == owner_id)
         )
         .first()
     )
@@ -898,7 +889,9 @@ def api_social_chat_send_message(exp_id: int, session_id: int):
     if str(target_id) not in followed_agent_ids:
         return _json_error("You can chat only with followed agents.", 403)
 
-    target_user = _load_experiment_user_sqlite(exp, target_id) if is_photo else None
+    target_user = (
+        _load_experiment_user_sqlite(exp, target_id) if participant_is_account else None
+    )
     if target_user is None:
         target_query = User_mgmt.query.filter_by(id=target_id)
         target_query = target_query.filter(User_mgmt.user_type != "user")
@@ -911,7 +904,7 @@ def api_social_chat_send_message(exp_id: int, session_id: int):
     if not content:
         return _json_error("content is required.", 400)
 
-    user_msg = ForumChatMessage(
+    user_msg = ChatMessage(
         session_id=int(session.id),
         role="user",
         content=content,
@@ -932,7 +925,7 @@ def api_social_chat_send_message(exp_id: int, session_id: int):
         db.session.rollback()
         return _json_error(f"Failed to generate reply: {exc}", 500)
 
-    assistant_msg = ForumChatMessage(
+    assistant_msg = ChatMessage(
         session_id=int(session.id),
         role="assistant",
         content=reply or "(no reply)",

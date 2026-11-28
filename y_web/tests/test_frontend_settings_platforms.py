@@ -1,3 +1,5 @@
+from y_web.tests._platform_repos import microblogging_file
+
 """/admin/frontend_settings for forum and photo-sharing experiments.
 
 Covers the Type -> Group -> Name selector data, the per-platform capability list, the platform-specific
@@ -11,10 +13,20 @@ from pathlib import Path
 import pytest
 
 from y_web import db
+from y_web.tests import _platform_alias
+from y_web.tests._platform_repos import photo_file, template_file
 from y_web.tests.test_frontend_settings_generic_suite_panel import (  # noqa: F401  (fixtures + helpers)
     _login,
     _make_admin_login_user,
     suites_app,
+)
+
+needs_microblogging = pytest.mark.skipif(
+    not (
+        _platform_alias.installed(_platform_alias.MICROBLOGGING)
+        or _platform_alias.installed(_platform_alias.MICROBLOGGING_HPC)
+    ),
+    reason="neither YServer nor YSimulator is installed",
 )
 
 
@@ -55,6 +67,7 @@ def test_page_lists_all_three_platforms_with_groups(suites_app, logged):
     assert "Photo sharing" in html
 
 
+@needs_microblogging
 def test_get_settings_reports_capabilities(suites_app, logged):
     forum = _exp(suites_app, "forum", "f2")
     photo = _exp(suites_app, "photo_sharing", "p2")
@@ -76,12 +89,19 @@ def test_get_settings_reports_capabilities(suites_app, logged):
         and "default_photo_feed_tab" in p["capabilities"]
     )
     assert m["capabilities"] is None  # microblogging keeps everything
-    assert [x["name"] for x in f["forum_feed_types"]] == [
+    forum_feed = {s["key"]: s for s in f["platform_settings"]}[
+        "default_forum_feed_type"
+    ]
+    assert [x["name"] for x in forum_feed["choices"]] == [
         "new",
         "hot",
         "top",
         "most_commented",
     ]
+    # the box of a platform is offered to that platform's experiments only
+    assert "default_photo_feed_tab" not in {s["key"] for s in f["platform_settings"]}
+    assert "default_forum_feed_type" not in {s["key"] for s in m["platform_settings"]}
+    assert "filter_bubble_alpha" in {s["key"] for s in m["platform_settings"]}
 
 
 def test_platform_specific_defaults_are_saved_and_validated(suites_app, logged):
@@ -92,7 +112,7 @@ def test_platform_specific_defaults_are_saved_and_validated(suites_app, logged):
             "exp_id": forum,
             "settings": {
                 "default_forum_feed_type": "hot",
-                "default_photo_feed_tab": "nonsense",
+                "default_photo_feed_tab": "nonsense",  # not a setting of a forum
             },
         },
     )
@@ -101,9 +121,17 @@ def test_platform_specific_defaults_are_saved_and_validated(suites_app, logged):
         f"/admin/frontend_settings/get_settings?exp_id={forum}"
     ).get_json()
     assert data["settings"]["default_forum_feed_type"] == "hot"
+    assert "default_photo_feed_tab" not in data["settings"]
+    r = logged.post(
+        "/admin/frontend_settings/save",
+        json={"exp_id": forum, "settings": {"default_forum_feed_type": "nonsense"}},
+    )
+    data = logged.get(
+        f"/admin/frontend_settings/get_settings?exp_id={forum}"
+    ).get_json()
     assert (
-        data["settings"]["default_photo_feed_tab"] == "for_you"
-    )  # invalid value falls back to the default
+        data["settings"]["default_forum_feed_type"] == "new"
+    )  # an invalid value falls back to the default
 
 
 def test_modules_declare_platforms(suites_app, logged):
@@ -127,9 +155,27 @@ def _gating(app, platform, **ui):
         "show_post_time": True,
     }
     base.update(ui)
+    # the rules are the frontend's own: its repository supplies the template that lists the selectors to hide
+    from pathlib import Path
+
+    from jinja2 import ChoiceLoader, DictLoader
+
+    repo = {"forum": "YForum", "photo": "YPhotoSharing"}[platform]
+    rules = (
+        Path(__file__).resolve().parents[2]
+        / "external"
+        / repo
+        / "ysocial_platform"
+        / "templates"
+        / "shared"
+        / "_ui_gating_rules.html"
+    ).read_text(encoding="utf-8")
+    app.jinja_loader = ChoiceLoader(
+        [app.jinja_loader, DictLoader({f"@rules_{platform}": rules})]
+    )
     with app.test_request_context("/"):
         return app.jinja_env.get_template("shared/platform_ui_gating.html").render(
-            ui=base, platform_ui=platform
+            ui=base, ui_gating_rules=f"@rules_{platform}"
         )
 
 
@@ -161,7 +207,9 @@ def test_plugin_loader_included_in_forum_and_photo_templates():
         "forum/profile.html",
         "photo/base.html",
     ):
-        assert "plugin_loader.html" in (root / rel).read_text(encoding="utf-8"), rel
+        assert "plugin_loader.html" in template_file(root, rel).read_text(
+            encoding="utf-8"
+        ), rel
 
 
 def test_plugin_core_and_photo_overlay_expose_platform_hooks():
@@ -169,7 +217,9 @@ def test_plugin_core_and_photo_overlay_expose_platform_hooks():
 
     js = Path(__file__).resolve().parents[1] / "static" / "assets" / "js"
     assert "platform" in (js / "plugin-core.js").read_text(encoding="utf-8")
-    overlay = (js / "photo-overlays.js").read_text(encoding="utf-8")
+    overlay = photo_file("y_web/static/assets/js/photo-overlays.js").read_text(
+        encoding="utf-8"
+    )
     assert "data-photo-post-id" in overlay and "ys:photo-post-rendered" in overlay
 
 
@@ -200,6 +250,7 @@ def test_dispatch_platform_event_is_inert_without_suites(monkeypatch):
     assert plugin_loader.dispatch_platform_event(object(), 1, "photo_created", {}) == 0
 
 
+@needs_microblogging
 def test_show_suggested_friends_setting(suites_app, logged):
     forum = _exp(suites_app, "forum", "f9")
     photo = _exp(suites_app, "photo_sharing", "p9")
@@ -225,10 +276,10 @@ def test_suggested_friends_templates_are_gated():
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[1] / "templates"
-    assert "ui.show_suggested_friends" in (root / "microblogging/feed.html").read_text(
-        encoding="utf-8"
-    )
-    photo = (root / "photo/feed.html").read_text(encoding="utf-8")
+    assert "ui.show_suggested_friends" in Path(
+        microblogging_file("y_web/templates/microblogging/feed.html")
+    ).read_text(encoding="utf-8")
+    photo = template_file(root, "photo/feed.html").read_text(encoding="utf-8")
     assert (
         "photo-feed-layout--no-rail" in photo and "ui.show_suggested_friends" in photo
     )
@@ -329,16 +380,27 @@ def test_side_boxes_render_recsys_and_stats_only_when_asked(suites_app):
     assert "ys-annostats-box" not in render(
         ui={"show_annotation_stats": False}, frontend_adds_on_modules=module
     )
+    from types import SimpleNamespace
+
+    from y_web.platforms import registry
+
+    # the platform names and explains its recommender modes
+    recsys = registry.human_recsys(
+        SimpleNamespace(platform_type="microblogging", simulator_type="Standard")
+    )
+    if recsys is None:
+        pytest.skip("the microblogging platform is not installed")
     with suites_app.app_context():
         assert (
-            _content_recsys_info("ReverseChrono", {"show_recsys_info": False}) is None
+            _content_recsys_info("ReverseChrono", {"show_recsys_info": False}, recsys)
+            is None
         )
-        got = _content_recsys_info("rcp", {"show_recsys_info": True})
+        got = _content_recsys_info("rcp", {"show_recsys_info": True}, recsys)
         assert (
             got["name"] == "ReverseChronoPopularity"
             and "reacted" in got["description"].lower()
         )
-        unknown = _content_recsys_info("Whatever", {"show_recsys_info": True})
+        unknown = _content_recsys_info("Whatever", {"show_recsys_info": True}, recsys)
         assert unknown["description"] and unknown["name"] == "Whatever"
 
 
@@ -346,16 +408,18 @@ def test_feed_templates_with_side_boxes_compile(suites_app):
     suites_app.jinja_env.filters.setdefault(
         "user_image_id", lambda v: v
     )  # registered by the real app only
-    for name in (
-        "photo/feed.html",
-        "microblogging/feed.html",
-        "microblogging/hashtag.html",
-        "microblogging/thread.html",
-        "admin/frontend_settings.html",
-    ):
+    names = ["admin/frontend_settings.html"]
+    for page in ("feed", "hashtag", "thread"):
+        # skips the test when YSimulator is not installed
+        microblogging_file(f"y_web/templates/microblogging/{page}.html")
+        names.insert(0, f"@microblogging/microblogging/{page}.html")
+    if _platform_alias.installed(_platform_alias.PHOTO_SHARING):
+        names.insert(0, "@photo_sharing/photo/feed.html")
+    for name in names:
         assert suites_app.jinja_env.get_template(name) is not None
 
 
+@needs_microblogging
 def test_show_trending_hashtags_setting(suites_app, logged):
     micro = _exp(suites_app, "microblogging", "m11")
     photo = _exp(suites_app, "photo_sharing", "p11")
@@ -374,15 +438,14 @@ def test_show_trending_hashtags_setting(suites_app, logged):
         json={"exp_id": micro, "settings": {"show_trending_hashtags": False}},
     )
     assert g(micro)["settings"]["show_trending_hashtags"] is False
-    from pathlib import Path
-
-    root = Path(__file__).resolve().parents[1] / "templates" / "microblogging"
     for name in ("feed.html", "hashtag.html", "thread.html"):
-        assert "ui.show_trending_hashtags is not false" in (root / name).read_text(
+        source = Path(microblogging_file(f"y_web/templates/microblogging/{name}"))
+        assert "ui.show_trending_hashtags is not false" in source.read_text(
             encoding="utf-8"
         )
 
 
+@needs_microblogging
 def test_platform_only_controls_are_not_offered_to_microblogging(suites_app, logged):
     """ "Default feed ordering" is a forum control and "Default home tab" a photo one:
     microblogging keeps every other control but must not offer them."""
@@ -397,13 +460,15 @@ def test_platform_only_controls_are_not_offered_to_microblogging(suites_app, log
     excluded = set(m["excluded_capabilities"])
     assert {"default_forum_feed_type", "default_photo_feed_tab"} <= excluded
     # the "Instant messaging pages" and "Dating pages" boxes are not offered either
-    im_dating = {k for k in excluded if k.startswith(("im_", "dating_"))}
+    # (and the controls of any further installed platform, e.g. YCreator's ``creator_*``)
+    im_dating = {k for k in excluded if k.startswith(("im_", "dating_", "creator_"))}
     assert "im_default_view" in im_dating and "dating_poll_seconds" in im_dating
     assert excluded == {"default_forum_feed_type", "default_photo_feed_tab"} | im_dating
     assert f["excluded_capabilities"] == [] and p["excluded_capabilities"] == []
     # forum and photo sharing do not list those keys, so their boxes stay hidden too
     assert not any(
-        k.startswith(("im_", "dating_")) for k in f["capabilities"] + p["capabilities"]
+        k.startswith(("im_", "dating_", "creator_"))
+        for k in f["capabilities"] + p["capabilities"]
     )
     im = _exp(suites_app, "instant_messaging", "i_excl")
     d = _exp(suites_app, "dating", "d_excl")
