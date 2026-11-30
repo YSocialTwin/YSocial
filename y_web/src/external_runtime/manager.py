@@ -518,10 +518,20 @@ def _validate_prereqs(spec) -> bool:
     return all((spec.path / entry).exists() for entry in spec.validate_entrypoints)
 
 
+def _with_constraints(command: list[str], constraints: Path | None) -> list[str]:
+    """Add ``-c <constraints>`` to a ``pip install`` command (path-safe)."""
+    if constraints is None or "pip" not in command or "install" not in command:
+        return command
+    if "-c" in command or "--constraint" in command:
+        return command
+    at = command.index("install") + 1
+    return [*command[:at], "-c", str(constraints), *command[at:]]
+
+
 def core_constraints_file() -> Path | None:
     """Pinned versions of the core's dependencies (installed by the launcher).
 
-    Plugins are installed with ``PIP_CONSTRAINT`` pointing here so a plugin
+    Plugins are installed with ``pip install -c`` pointing here so a plugin
     requirement can never upgrade/downgrade a package the core depends on
     (pip reports a conflict instead of silently breaking YSocial).
     """
@@ -1396,17 +1406,20 @@ def install_runtime_dependencies(repo_key: str, actor: str) -> None:
     env.setdefault("PIP_DISABLE_PIP_VERSION_CHECK", "1")
     env.setdefault("PYTHONUNBUFFERED", "1")
     constraints = core_constraints_file()
-    if constraints is not None:
-        env["PIP_CONSTRAINT"] = str(constraints)
+    # The constraint file is passed with ``-c`` (see ``_with_constraints``) and
+    # not through ``PIP_CONSTRAINT``: pip splits that variable on white space,
+    # which breaks paths such as "~/Library/Application Support/YSocial/...".
+    env.pop("PIP_CONSTRAINT", None)
     python_executable = resolve_python_executable()
     output_parts.append(f"Using interpreter: {python_executable}")
     if constraints is not None:
         output_parts.append(f"Constraining core packages with: {constraints}")
     output_parts.append(_ensure_pip(python_executable))
     for command in install_commands:
-        resolved = [
-            python_executable if token == "python" else token for token in command
-        ]
+        resolved = _with_constraints(
+            [python_executable if token == "python" else token for token in command],
+            constraints,
+        )
         output_parts.append(
             _run_command(resolved, cwd=spec.path, env=env, timeout=1800)
         )
