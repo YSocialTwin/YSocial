@@ -88,3 +88,22 @@ def test_core_constraints_extras_are_stripped(tmp_path, monkeypatch):
     assert found != c
     assert found.read_text() == "ray==2.58.0\ncuda-toolkit==13.0\nflask==3.0\n"
     assert c.read_text().startswith("ray[default]")
+
+
+def test_with_constraints_keeps_paths_with_spaces(tmp_path):
+    c = tmp_path / "Application Support" / "constraints.txt"
+    cmd = ["python", "-m", "pip", "install", "-r", "requirements.txt"]
+    out = manager._with_constraints(cmd, c)
+    assert out == [
+        "python",
+        "-m",
+        "pip",
+        "install",
+        "-c",
+        str(c),
+        "-r",
+        "requirements.txt",
+    ]
+    assert manager._with_constraints(cmd, None) == cmd
+    assert manager._with_constraints(["git", "pull"], c) == ["git", "pull"]
+    assert manager._with_constraints(out, c) == out
