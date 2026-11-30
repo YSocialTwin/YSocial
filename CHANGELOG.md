@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.1.0] - 2026-11-28
+
 ### Changed
 
 - Decoupling to zero (platform API 1.6): `y_web` names no platform. New hooks `tutorial_scripts()` and `prompt_pack_roots()`; the platform tours, the forum and Photo Sharing prompt packs and the forum chat prompts moved to the platform repositories; runtime names (`server_script`, `server_app_module`, `client_class_path`) are declared by the providers (legacy defaults with a `DeprecationWarning`, `y_web/legacy_names.py`); the feed libraries, image-feed assignment and feed limits are core pages with neutral addresses (`/admin/rss_resources`, `/admin/image_resources`; the old forum addresses redirect); `split_title_and_body` replaces `process_reddit_post` (deprecated alias kept); neutral process flag `Y_SOCIAL_SUBPROCESS`. The metric v2 (`scripts/metrics/decoupling.py`, ceiling 0, `decoupling_allowlist.json`) and a canary-platform test guard it. Physical `forum_*` table names are unchanged. See `docs/upgrade-4.1.md`.
@@ -41,6 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Installing a plugin failed on macOS (and wherever the data folder has a space in its path) with "Could not open constraint file": pip splits `PIP_CONSTRAINT` on white space, so the constraint file is now passed with `-c`.
+- YCreator is listed as a private built-in plugin until its repository is public.
 - The strings of the pages that platform repositories ship were not extracted into the core catalogue when the platform had no `translations/` of its own; 1713 Italian translations were lost and are restored (`scripts/i18n/catalogs.py`).
 - Frontend add-ons: on Photo Sharing experiments the annotator was never found (the lookup imported a module that no longer exists inside a `try/except`); the platform now answers through `viewer_user`.
 - Reactive agents: the Photo Sharing database path and round were read from a module that had moved; they come from `y_web.sdk` now.
