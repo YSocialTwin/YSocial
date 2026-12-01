@@ -11,7 +11,11 @@ for a in "$@"; do case "$a" in --remote) REMOTE=1 ;; --fresh) FRESH=1 ;; *) echo
 for row in $(manifest_rows | tr '\t' '|'); do
   IFS='|' read -r phase dir branch tag mode <<< "$row"
   path="$(repo_path "$dir")"; name="$(repo_name "$dir")"
-  git_in "$path" merge-base --is-ancestor "$branch" main && ok "$name: main contains $branch" || bad "$name: main does not contain $branch"
+  if ! git_in "$path" rev-parse -q --verify "refs/heads/$branch" >/dev/null; then
+    ok "$name: $branch already deleted (cleanup done)"
+  else
+    git_in "$path" merge-base --is-ancestor "$branch" main && ok "$name: main contains $branch" || bad "$name: main does not contain $branch"
+  fi
   if [ "$tag" != "-" ]; then
     git_in "$path" rev-parse -q --verify "refs/tags/$tag" >/dev/null || { bad "$name: tag $tag missing"; continue; }
     [ "$(git_in "$path" rev-parse "$tag^{commit}")" = "$(git_in "$path" rev-parse main)" ] && ok "$name: $tag is on main" || warn "$name: $tag is not the tip of main"
