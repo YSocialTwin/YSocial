@@ -301,7 +301,7 @@
       "requirements.txt"
     ],
     "validate_import": "YCreator",
-    "is_private": false,
+    "is_private": true,
     "visible_to_usernames": [],
     "trust": "official",
     "source": "builtin",
