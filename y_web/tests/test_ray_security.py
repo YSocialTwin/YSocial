@@ -266,7 +266,10 @@ def test_web_process_follows_a_ray_imported_too_early(tmp_path):
     assert line, out.stdout + out.stderr
     _, env_mode, loaded, loopback = line[0].split()
     assert env_mode == loaded and loopback == "0"
-    assert "imported before the Ray policy" in out.stderr
+    if loaded != "token":
+        # Ray fixed its mode at import: the web process follows it and says so.
+        # Newer Ray releases read the mode lazily and simply pick up the policy: nothing to report then.
+        assert "imported before the Ray policy" in out.stderr
 
 
 def test_web_process_applies_token_before_ray(tmp_path):
