@@ -210,7 +210,20 @@ def _load_recsys_options(
     all_algorithms: bool = False,
     include_human_only: bool = False,
 ):
+    """Return content and follow recsys lists, filtered by experiment type (see :func:`_load_recsys_options_of`)."""
+    return _load_recsys_options_of(simulator_type, all_algorithms, include_human_only)
+
+
+def _load_recsys_options_of(
+    simulator_type: str = "Standard",
+    all_algorithms: bool = False,
+    include_human_only: bool = False,
+    extra_modes: tuple = (),
+):
     """Return content and follow recsys lists, filtered by experiment type.
+
+    ``extra_modes`` are the catalogue tags of the platform of the experiment (its own recommenders), listed besides
+    the ones of the runtime.
 
     For HPC experiments all algorithms are shown; for Standard experiments
     only those whose ``enabled`` column contains 'Standard' are included.
@@ -238,6 +251,8 @@ def _load_recsys_options(
                 include = "hpc" in enabled_lc
             else:
                 include = "standard" in enabled_lc
+            if not include and any(m in enabled_lc for m in extra_modes):
+                include = True  # the recommenders of the platform of the experiment
             if include:
                 result.append(
                     {

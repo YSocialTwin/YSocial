@@ -39,6 +39,7 @@ from y_web import db  # , app
 from y_web.i18n import gettext as _
 from y_web.platforms import registry
 from y_web.platforms.base import STANDARD, PlatformConfigError, ServerConfigRequest
+from y_web.platforms.recsys_catalog import extra_modes as recsys_extra_modes
 from y_web.src.content.cover_images import random_cover_image_url
 from y_web.src.experiment.access import (
     get_visible_experiment_query,
@@ -3754,7 +3755,7 @@ def _matrix_recsys_catalog(experiment):
         ("standard", mode_lower)
         if registry.resolve(experiment).recsys_includes_standard
         else (mode_lower,)
-    )
+    ) + recsys_extra_modes(experiment)
     content_recsys = [
         {
             "name": recsys.name,

@@ -2,7 +2,8 @@
 
 A platform declares them in ``PlatformProvider.recsys_catalog`` (one dict per recommender: ``kind`` is ``content`` or
 ``follow``, then ``name``, ``label``, ``category`` and ``enabled``, the runtime the algorithm is offered for:
-``Standard``, ``HPC`` or ``HumanOnly``). :func:`ensure_catalog` adds the ones the tables do not have yet, by name.
+``Standard``, ``HPC``, ``HumanOnly`` or a tag of the platform's own, listed in ``recsys_extra_modes``; a row moved to
+a new tag keeps ``previous_enabled``, the tag older releases wrote). :func:`ensure_catalog` adds the ones the tables do not have yet, by name.
 A row that exists keeps what it has: only an empty ``enabled`` or ``category`` (databases of older releases) is filled
 from the declaration, so what an administrator edited stays. The tables ship empty: every row comes from a platform.
 """
@@ -12,6 +13,21 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from sqlalchemy import select
+
+
+def extra_modes(experiment: Any) -> tuple:
+    """Lower-case catalogue tags the platform of ``experiment`` lists besides those of its runtime."""
+    from y_web.platforms import registry
+
+    if experiment is None:
+        return ()
+    try:
+        provider = registry.resolve(experiment)
+    except Exception:  # an experiment of a platform that is not installed
+        return ()
+    return tuple(
+        str(m).lower() for m in (getattr(provider, "recsys_extra_modes", ()) or ())
+    )
 
 
 def _models():
@@ -43,6 +59,16 @@ def ensure_catalog(session: Optional[Any] = None) -> int:
                 continue
             current = existing[kind].get(name.lower())
             if current is not None:
+                # a platform that moved its rows to a tag of its own (``previous_enabled``) takes them along, but only
+                # the rows still carrying the tag of the older release: what an administrator edited stays
+                previous = row.get("previous_enabled")
+                if (
+                    previous
+                    and (current.enabled or "").strip() == previous
+                    and row.get("enabled")
+                ):
+                    current.enabled = row["enabled"]
+                    inserted += 1
                 # only what an older release left empty
                 for column, value in (
                     ("enabled", row.get("enabled", "Standard")),

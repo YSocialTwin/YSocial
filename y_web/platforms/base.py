@@ -375,6 +375,10 @@ class PlatformProvider:
     legacy_shared_client_log: bool = False
     #: the recommender catalogue of the platform's clients adds the Standard one to its own
     recsys_includes_standard: bool = False
+    #: tags (the ``enabled`` column of the catalogue) the platform's experiments list besides the ones of their
+    #: runtime. A recommender tagged with a platform's own tag is offered to that platform only, never to the other
+    #: platforms that run on the same runtime
+    recsys_extra_modes: Tuple[str, ...] = ()
     #: human gateway of the platform's runtime (``None``: a person cannot be enrolled in it)
     human_gateway: Optional[HumanGatewayTraits] = None
     #: recommender systems of the people who use the platform's frontend (``None``: it has none)

@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from y_web import db
 from y_web.i18n import gettext as _
+from y_web.platforms.recsys_catalog import extra_modes as recsys_extra_modes
 from y_web.src.hpc.client import resolve_hpc_client_log_path
 from y_web.src.hpc.log_metrics import update_client_execution_from_log
 from y_web.src.llm.vllm_manager import get_llm_models
@@ -315,8 +316,18 @@ def client_details_hpc(uid):
     crecsys_all = db.session.scalars(select(Content_Recsys)).all()
 
     # Filter recsys based on enabled field - HPC clients only get ones with "HPC" in enabled
-    frecsys = [r for r in frecsys_all if r.enabled and "HPC" in r.enabled]
-    crecsys = [r for r in crecsys_all if r.enabled and "HPC" in r.enabled]
+    # (plus the tags of the platform of the experiment, e.g. its own recommenders)
+    tags = ("hpc",) + recsys_extra_modes(experiment)
+    frecsys = [
+        r
+        for r in frecsys_all
+        if r.enabled and any(t in r.enabled.lower() for t in tags)
+    ]
+    crecsys = [
+        r
+        for r in crecsys_all
+        if r.enabled and any(t in r.enabled.lower() for t in tags)
+    ]
 
     return render_template(
         "admin/client_details_hpc.html",

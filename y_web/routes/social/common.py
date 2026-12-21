@@ -31,7 +31,10 @@ from y_web import db
 from y_web.i18n import gettext as _
 from y_web.platforms import registry as platforms
 from y_web.platforms.extension import provider_template
-from y_web.routes.admin.sub.experiments._frontend_settings import _load_recsys_options
+from y_web.platforms.recsys_catalog import extra_modes as recsys_extra_modes
+from y_web.routes.admin.sub.experiments._frontend_settings import (
+    _load_recsys_options_of,
+)
 from y_web.routes.social._blueprint import main
 from y_web.routes.social.helpers import (
     _experiment_memory_enabled,
@@ -709,7 +712,11 @@ def edit_profile(exp_id, user_id):
         "agent",
         "bot",
     ) and not getattr(user, "is_page", 0)
-    _recsys_opts = _load_recsys_options(_sim_type, include_human_only=_is_human_profile)
+    _recsys_opts = _load_recsys_options_of(
+        _sim_type,
+        include_human_only=_is_human_profile,
+        extra_modes=recsys_extra_modes(_exp),
+    )
     edit_template = platforms.resolve(_exp).edit_profile_template
     if not edit_template:
         abort(404)
