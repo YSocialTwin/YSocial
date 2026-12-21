@@ -37,6 +37,10 @@ docker compose -f deployment/docker/compose/docker-compose.yml -f deployment/doc
 docker compose -f deployment/docker/compose/docker-compose-postgresql.yml up --build
 ```
 
+The PostgreSQL compose files need `PG_PASSWORD` (in `.env` or the environment): there is no default password.
+A database volume created earlier keeps the password it was created with (`password` for volumes made by older
+versions of these files). PostgreSQL is published on `127.0.0.1:5432` only.
+
 ### PostgreSQL + GPU
 
 ```bash
@@ -48,6 +52,12 @@ docker compose -f deployment/docker/compose/docker-compose-postgresql.yml -f dep
 ```bash
 docker compose -f deployment/docker/compose/docker-compose_reverse.yml up --build
 ```
+
+## Ray inside the containers
+
+The HPC simulations start Ray inside the `ysocial` container. Ray listens on `127.0.0.1` with token authentication
+(see "Ray network security" in the YSimulator README) and its ports are not published: do not add them to `ports:`
+and do not use `network_mode: host`.
 
 ## Supporting Files
 

@@ -28,7 +28,7 @@ services:
       - PG_HOST=db
       - PG_PORT=5432
       - PG_USER=postgres
-      - PG_PASSWORD=${PG_PASSWORD:-password}
+      - PG_PASSWORD=${PG_PASSWORD:?set PG_PASSWORD (an existing database volume keeps the password it was created with)}
       - PG_DBNAME=dashboard
       - PG_DBNAME_DUMMY=dummy
       - NVIDIA_VISIBLE_DEVICES=all
@@ -63,11 +63,11 @@ services:
     environment:
       # the postgres image refuses to start without POSTGRES_PASSWORD
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${PG_PASSWORD:-password}
+      POSTGRES_PASSWORD: ${PG_PASSWORD:?set PG_PASSWORD (an existing database volume keeps the password it was created with)}
     networks:
       - my-network
     ports:
-      - 5432:5432  # Optional: expose port for local debugging
+      - 127.0.0.1:5432:5432  # optional, for local debugging only: never publish PostgreSQL on all interfaces
 
 volumes:
   pgdata:

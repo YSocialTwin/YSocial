@@ -5,6 +5,10 @@ Helpers for building subprocess environments for simulation runtimes.
 import os
 from typing import Dict, Optional
 
+from y_web.src.simulation.ray_security import (
+    configure_ray_security,
+    configure_ray_security_lenient,
+)
 from y_web.src.system.model_cache import get_model_cache_env
 from y_web.src.system.path_utils import get_base_path, get_writable_path
 
@@ -17,23 +21,31 @@ _STRIP_ENV_KEYS = (
 )
 
 
-# Ray >= 2.5x enables token authentication by default and keeps the token in
-# ``~/.ray/auth_token``. YSocial runs the Ray cluster, the HPC server/client and
-# the web process on the same machine (loopback only), so every process must
-# agree on one mode; a mismatch ends in ``InvalidAuthToken`` and idle agents.
-RAY_AUTH_ENV = {"RAY_AUTH_MODE": "disabled"}
+def ray_policy_dir():
+    """Folder of the Ray token and cluster registry: ``<data folder>/ray``."""
+    return os.path.join(get_writable_path(), "ray")
 
 
 def apply_ray_auth_defaults(env=None):
-    """Disable Ray token auth unless the user chose a mode explicitly."""
-    target = os.environ if env is None else env
-    for key, value in RAY_AUTH_ENV.items():
-        if not target.get("RAY_AUTH_MODE") and not target.get("RAY_AUTH_TOKEN"):
-            target[key] = value
-    return target
+    """Apply the Ray exposure policy to ``env`` (default: this process) and return it.
+
+    On Linux a plain ``ray.init()`` exposes GCS, raylet and the dashboard agent's job API on the
+    public interface; with authentication off, anyone reaching the host can run code on it. The
+    policy (``y_web/src/simulation/ray_security.py``) keeps every Ray port on 127.0.0.1 and turns
+    token authentication on, with one token (``<data folder>/ray/auth_token``, mode 0600) shared by
+    the web process and every HPC server, client and gateway it starts, so they all agree and no
+    ``InvalidAuthToken`` arises. ``YSOCIAL_RAY_MODE=cluster`` is the explicit multi-machine mode.
+    Explicit ``RAY_AUTH_*`` values are kept.
+    """
+    if env is None:
+        configure_ray_security_lenient(ray_dir=ray_policy_dir())
+        return os.environ
+    configure_ray_security(env, ray_dir=ray_policy_dir())
+    return env
 
 
-# the web process itself talks to Ray too (stop/interview endpoints)
+# the web process itself talks to Ray too (stop/interview endpoints); y_web/__init__.py already
+# applied the policy before anything imported Ray, so this call only confirms it.
 apply_ray_auth_defaults()
 
 

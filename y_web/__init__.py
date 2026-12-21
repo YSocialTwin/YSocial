@@ -18,7 +18,42 @@ import json
 import os
 import sys
 
-from flask import Flask
+
+def _apply_ray_policy():
+    """Fix the Ray exposure policy before any module imports Ray (Ray reads RAY_AUTH_MODE on import).
+
+    Every Ray port stays on 127.0.0.1 and token authentication is on; the token lives in
+    ``<data folder>/ray/auth_token``. See ``y_web/src/simulation/ray_security.py``. The data folder
+    is resolved by loading ``path_utils`` on its own: ``y_web.src.system`` imports ``y_web.db``.
+    """
+    import importlib.util
+
+    from y_web.src.simulation.ray_security import configure_ray_security_lenient
+
+    ray_dir = None
+    try:
+        spec = importlib.util.spec_from_file_location(
+            "_ysocial_path_utils_early",
+            os.path.join(
+                os.path.dirname(os.path.abspath(__file__)),
+                "src",
+                "system",
+                "path_utils.py",
+            ),
+        )
+        path_utils = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(path_utils)
+        ray_dir = os.path.join(path_utils.get_writable_path(), "ray")
+    except (
+        Exception
+    ):  # noqa: BLE001 - a frozen build: the token goes to $YSOCIAL_HOME/ray
+        ray_dir = None
+    configure_ray_security_lenient(ray_dir=ray_dir)
+
+
+_apply_ray_policy()
+
+from flask import Flask  # noqa: E402
 from flask_login import LoginManager
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import select

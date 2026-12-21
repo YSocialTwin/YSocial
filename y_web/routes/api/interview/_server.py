@@ -262,8 +262,11 @@ def _call_server_via_ray(exp: Exps, path: str, payload: dict) -> Dict[str, Any]:
     try:
         if ray.is_initialized():
             ray.shutdown()
-        ray.init(
-            address=runtime["address"],
+        from y_web.src.simulation.ray_security import join_cluster
+
+        join_cluster(
+            ray,
+            runtime["address"],
             namespace=runtime["namespace"],
             log_to_driver=False,
         )

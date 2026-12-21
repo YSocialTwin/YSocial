@@ -219,6 +219,15 @@ Open YSocial (the installer opens its own window; pip and source use `http://loc
 
 ---
 
+## Ray network security
+
+The HPC simulations run on Ray. YSocial keeps every Ray port on `127.0.0.1` and turns Ray token authentication on;
+the token is created in `<data folder>/ray/auth_token` (mode `0600`) and passed to every server, client and
+gateway that YSocial starts. A simulation stops at start-up if a Ray port is reachable from the network. Running a
+simulation across several machines is an explicit choice (`YSOCIAL_RAY_MODE=cluster`), described in the
+"Running across machines" section of the YSimulator README. Exposed Ray clusters are actively attacked on the
+Internet: never publish Ray ports or disable the token on a machine reachable from other networks.
+
 ## Analysing results
 
 Each experiment can open its own **Jupyter Lab**, preconfigured with the database connection, a sample notebook (`start_here.ipynb`) and the **[ySights](https://ysocialtwin.github.io/ysights/)** library: query agents, posts and networks, plot them, or run your own SQL. The [database schema explorer](https://y-not.social/database_schema) shows how the data is organised.

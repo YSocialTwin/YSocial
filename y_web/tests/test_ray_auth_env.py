@@ -14,17 +14,36 @@ from y_web.src.simulation.subprocess_env import (
 )
 
 
-def test_ray_auth_disabled_by_default(monkeypatch):
-    monkeypatch.delenv("RAY_AUTH_MODE", raising=False)
-    monkeypatch.delenv("RAY_AUTH_TOKEN", raising=False)
-    assert build_subprocess_env()["RAY_AUTH_MODE"] == "disabled"
+def test_ray_children_get_loopback_and_token(monkeypatch):
+    """Every HPC process YWeb starts keeps Ray on 127.0.0.1 with the shared token."""
+    env = build_subprocess_env()
+    assert env["RAY_AUTH_MODE"] == os.environ["RAY_AUTH_MODE"]
+    assert env["RAY_ENABLE_WINDOWS_OR_OSX_CLUSTER"] == "0"
+    assert env.get("RAY_AUTH_TOKEN_PATH") == os.environ.get("RAY_AUTH_TOKEN_PATH")
+
+
+def test_ray_auth_token_by_default_for_a_fresh_environment(tmp_path, monkeypatch):
+    import y_web.src.simulation.subprocess_env as se
+
+    monkeypatch.setattr(se, "get_writable_path", lambda *a: str(tmp_path))
+    env = apply_ray_auth_defaults({})
+    assert env["RAY_AUTH_MODE"] == "token"
+    assert env["RAY_AUTH_TOKEN_PATH"] == os.path.join(
+        str(tmp_path), "ray", "auth_token"
+    )
+    assert env["RAY_ENABLE_WINDOWS_OR_OSX_CLUSTER"] == "0"
 
 
 def test_ray_auth_respects_user_choice(monkeypatch):
-    monkeypatch.setenv("RAY_AUTH_MODE", "token")
-    assert build_subprocess_env()["RAY_AUTH_MODE"] == "token"
-    env = apply_ray_auth_defaults({"RAY_AUTH_TOKEN": "x"})
-    assert "RAY_AUTH_MODE" not in env
+    env = apply_ray_auth_defaults(
+        {"RAY_AUTH_MODE": "token", "RAY_AUTH_TOKEN": "x" * 64}
+    )
+    assert env["RAY_AUTH_MODE"] == "token"
+    assert env["RAY_AUTH_TOKEN"] == "x" * 64
+    assert "RAY_AUTH_TOKEN_PATH" not in env
+    env = apply_ray_auth_defaults({"RAY_AUTH_MODE": "disabled"})
+    assert env["RAY_AUTH_MODE"] == "disabled"  # accepted, but only on loopback
+    assert env["RAY_ENABLE_WINDOWS_OR_OSX_CLUSTER"] == "0"
 
 
 def test_ray_safe_cmd_removes_spaces(tmp_path, monkeypatch):

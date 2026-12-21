@@ -24,6 +24,7 @@ from y_web.platforms import registry
 from y_web.src.hpc.platforms import find_hpc_platform, get_hpc_platform
 from y_web.src.hpc.run_length_file import _write_client_run_length  # noqa: F401
 from y_web.src.models import Client_Execution
+from y_web.src.simulation.ray_security import join_cluster
 from y_web.src.simulation.subprocess_env import build_subprocess_env, ray_safe_cmd
 from y_web.src.system.path_utils import get_base_path, get_writable_path
 
@@ -857,8 +858,9 @@ def stop_hpc_client(cli, *, terminal_state: Optional[str] = None):
                     if address:
                         connected_here = False
                         if not ray.is_initialized():
-                            ray.init(
-                                address=address,
+                            join_cluster(
+                                ray,
+                                address,
                                 namespace=namespace,
                                 ignore_reinit_error=True,
                             )
