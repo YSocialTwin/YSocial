@@ -26277,3 +26277,35 @@ msgstr "✔️ Usa"
 #~ "che ne ha bisogno (ad esempio le foto del "
 #~ "profilo Dating)."
 
+#: y_web/routes/admin/sub/experiments/_upload.py
+msgid ""
+"The experiment does not say which platform it belongs to, or its plugin "
+"is not installed. It cannot be imported."
+msgstr ""
+"L'esperimento non indica a quale piattaforma appartiene, oppure il "
+"relativo plugin non è installato. Non può essere importato."
+
+#: y_web/routes/admin/sub/experiments/_upload.py
+#, python-format
+msgid ""
+"Unknown platform '%(platform)s': no installed plugin provides it. Install"
+" the plugin, restart YSocial and upload the experiment again."
+msgstr ""
+"Piattaforma sconosciuta '%(platform)s': nessun plugin installato la "
+"fornisce. Installa il plugin, riavvia YSocial e carica di nuovo "
+"l'esperimento."
+
+#: y_web/routes/admin/sub/experiments/_upload.py
+#, python-format
+msgid ""
+"No installed plugin runs %(runtime)s experiments of the platform "
+"'%(platform)s'. Install the plugin, restart YSocial and upload the "
+"experiment again."
+msgstr ""
+"Nessun plugin installato esegue esperimenti %(runtime)s della piattaforma"
+" '%(platform)s'. Installa il plugin, riavvia YSocial e carica di nuovo "
+"l'esperimento."
+
+#: y_web/routes/admin/sub/experiments/_crud.py
+msgid "The uploaded file is not a readable zip archive."
+msgstr "Il file caricato non è un archivio zip leggibile."

@@ -17384,3 +17384,27 @@ msgstr ""
 msgid "✔️ Use"
 msgstr ""
 
+#: y_web/routes/admin/sub/experiments/_upload.py
+msgid ""
+"The experiment does not say which platform it belongs to, or its plugin "
+"is not installed. It cannot be imported."
+msgstr ""
+
+#: y_web/routes/admin/sub/experiments/_upload.py
+#, python-format
+msgid ""
+"Unknown platform '%(platform)s': no installed plugin provides it. Install"
+" the plugin, restart YSocial and upload the experiment again."
+msgstr ""
+
+#: y_web/routes/admin/sub/experiments/_upload.py
+#, python-format
+msgid ""
+"No installed plugin runs %(runtime)s experiments of the platform "
+"'%(platform)s'. Install the plugin, restart YSocial and upload the "
+"experiment again."
+msgstr ""
+
+#: y_web/routes/admin/sub/experiments/_crud.py
+msgid "The uploaded file is not a readable zip archive."
+msgstr ""

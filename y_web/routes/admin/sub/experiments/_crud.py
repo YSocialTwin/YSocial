@@ -112,6 +112,7 @@ from y_web.src.system.miscellanea import (
 )
 from y_web.src.system.path_utils import get_resource_path
 
+from . import _upload as uploaded
 from ._blueprint import (
     _EXP_IDS_MARKER_RE,
     DEFAULT_EXPERIMENT_EMBEDDING_SETTINGS,
@@ -784,42 +785,29 @@ def upload_experiment():
     experiment.save(
         f"{BASE_DIR}{os.sep}y_web{os.sep}experiments{os.sep}{uid}{os.sep}exp.zip"
     )
-    # unzip the file
-    shutil.unpack_archive(
-        f"{BASE_DIR}{os.sep}y_web{os.sep}experiments{os.sep}{uid}{os.sep}exp.zip",
-        f"{BASE_DIR}{os.sep}y_web{os.sep}experiments{os.sep}{uid}",
-    )
-    # remove the zip file
-    os.remove(f"{BASE_DIR}{os.sep}y_web{os.sep}experiments{os.sep}{uid}{os.sep}exp.zip")
-
-    # Handle ZIP files with nested directory structure
-    # If config_server.json is not at the expected location, look for it in subdirectories
     exp_dir = f"{BASE_DIR}{os.sep}y_web{os.sep}experiments{os.sep}{uid}"
-    expected_config = os.path.join(exp_dir, "config_server.json")
-
-    if not os.path.exists(expected_config):
-        # Look for config_server.json in subdirectories
-        for item in os.listdir(exp_dir):
-            subdir = os.path.join(exp_dir, item)
-            if os.path.isdir(subdir):
-                nested_config = os.path.join(subdir, "config_server.json")
-                if os.path.exists(nested_config):
-                    # Found config_server.json in a subdirectory - move all files up
-                    for nested_item in os.listdir(subdir):
-                        src = os.path.join(subdir, nested_item)
-                        dst = os.path.join(exp_dir, nested_item)
-                        # Skip if destination already exists to avoid conflicts
-                        if not os.path.exists(dst):
-                            shutil.move(src, dst)
-                    # Remove the subdirectory (will fail if not empty, which is ok)
-                    shutil.rmtree(subdir, ignore_errors=True)
-                    break
+    archive = os.path.join(exp_dir, "exp.zip")
+    try:
+        shutil.unpack_archive(archive, exp_dir)
+    except (shutil.ReadError, OSError, ValueError):
+        shutil.rmtree(exp_dir, ignore_errors=True)
+        flash(_("The uploaded file is not a readable zip archive."), "error")
+        return redirect(request.referrer)
+    os.remove(archive)
+    uploaded.lift_nested_folder(exp_dir)
 
     for provider in registry.providers():
         if provider.owns_uploaded_folder(exp_dir):
             return provider.import_uploaded_experiment(
                 exp_dir, uid, exp_name_override, exp_group
             )
+
+    # before anything is written: a platform nobody provides is refused
+    problem = uploaded.platform_problem(exp_dir)
+    if problem:
+        shutil.rmtree(exp_dir, ignore_errors=True)
+        flash(problem, "error")
+        return redirect(request.referrer)
 
     # Determine database type
     db_type = "sqlite"
@@ -866,7 +854,9 @@ def upload_experiment():
             experiment_config = json.load(f)
 
         # Use override name if provided, otherwise use name from config
-        name = exp_name_override if exp_name_override else experiment_config["name"]
+        name = exp_name_override or uploaded.experiment_name(experiment_config)
+        if not name:
+            raise ValueError("The server configuration does not name the experiment")
 
         # check if the experiment already exists
         exp = db.session.scalars(select(Exps).filter_by(exp_name=name)).first()
@@ -1179,20 +1169,11 @@ def upload_experiment():
         )
         return redirect(request.referrer)
 
-    # get the json files that do not start with "client"
-    # Also exclude server_config.json for HPC experiments
-    populations = [
-        f
-        for f in os.listdir(f"{BASE_DIR}{os.sep}y_web{os.sep}experiments{os.sep}{uid}")
-        if f.endswith(".json")
-        and not f.startswith("client")
-        and f != "config_server.json"
-        and f != "server_config.json"  # Exclude HPC server config
-        and f != "prompts.json"
-    ]
+    exp_folder = f"{BASE_DIR}{os.sep}y_web{os.sep}experiments{os.sep}{uid}"
+    populations = uploaded.population_files(exp_folder)
 
     for population_file in populations:
-        original_name = population_file.split(".")[0]
+        original_name = population_file[: -len(".json")]
         pop = json.load(
             open(
                 f"{BASE_DIR}{os.sep}y_web{os.sep}experiments{os.sep}{uid}{os.sep}{population_file}"
@@ -1210,7 +1191,7 @@ def upload_experiment():
             # Get agent names from uploaded config
             uploaded_agent_names = set()
             for agent in pop["agents"]:
-                uploaded_agent_names.add(agent["name"])
+                uploaded_agent_names.add(uploaded.agent_name(agent))
 
             # Get agent names from existing population
             existing_agent_names = set()
@@ -1256,7 +1237,6 @@ def upload_experiment():
                     new_name = f"{original_name}_{counter}"
 
                 # Rename population and client JSON files to match the new population name
-                exp_folder = f"{BASE_DIR}{os.sep}y_web{os.sep}experiments{os.sep}{uid}"
 
                 # Rename population JSON file
                 old_pop_file = os.path.join(exp_folder, f"{original_name}.json")
@@ -1312,10 +1292,11 @@ def upload_experiment():
         # Only create agents if this is a new population or agents are different
         if population_created_or_reused is None:
             for agent in pop["agents"]:
-                if agent["is_page"] == 1:
+                username = uploaded.agent_name(agent)
+                if agent.get("is_page", 0) == 1:
                     # check if the page already exists
                     page = db.session.scalars(
-                        select(Page).filter_by(name=agent["name"])
+                        select(Page).filter_by(name=username)
                     ).first()
 
                     if page:
@@ -1329,13 +1310,13 @@ def upload_experiment():
                     else:
                         # add page to the database
                         page = Page(
-                            name=agent["name"],
+                            name=username,
                             descr="",
                             page_type="",
-                            feed=agent["feed_url"],
+                            feed=agent.get("feed_url", ""),
                             keywords="",
-                            pg_type=agent["type"],
-                            leaning=agent["leaning"],
+                            pg_type=agent.get("type", ""),
+                            leaning=agent.get("leaning", ""),
                             logo="",
                         )
                         db.session.add(page)
@@ -1373,28 +1354,30 @@ def upload_experiment():
                             activity_profile_id = new_profile.id
 
                     ag = Agent(
-                        name=agent["name"],
-                        age=agent["age"],
-                        ag_type=agent["type"],
-                        leaning=agent["leaning"],
-                        oe=agent["oe"],
-                        co=agent["co"],
-                        ne=agent["ne"],
-                        ag=agent["ag"],
-                        ex=agent["ex"],
-                        language=agent["language"],
-                        education_level=agent["education_level"],
-                        round_actions=agent["round_actions"],
-                        nationality=agent["nationality"],
-                        toxicity=agent["toxicity"],
-                        gender=agent["gender"],
-                        crecsys=agent["rec_sys"],
-                        frecsys=agent["frec_sys"],
+                        name=username,
+                        age=agent.get("age"),
+                        ag_type=agent.get("type", ""),
+                        leaning=agent.get("leaning"),
+                        oe=agent.get("oe"),
+                        co=agent.get("co"),
+                        ne=agent.get("ne"),
+                        ag=agent.get("ag"),
+                        ex=agent.get("ex"),
+                        language=agent.get("language"),
+                        education_level=agent.get("education_level"),
+                        round_actions=agent.get("round_actions", 3),
+                        nationality=agent.get("nationality"),
+                        toxicity=agent.get("toxicity"),
+                        gender=agent.get("gender"),
+                        crecsys=agent.get("rec_sys", agent.get("recsys_type")),
+                        frecsys=agent.get("frec_sys", agent.get("frecsys_type")),
                         profile_pic="",
-                        cover_image=random_cover_image_url(),
-                        daily_activity_level=agent["daily_activity_level"],
-                        profession=agent["profession"] if "profession" in agent else "",
+                        cover_image=agent.get("cover_image")
+                        or random_cover_image_url(),
+                        daily_activity_level=agent.get("daily_activity_level", 1),
+                        profession=agent.get("profession", ""),
                         activity_profile=activity_profile_id,
+                        archetype=agent.get("archetype"),
                     )
                     db.session.add(ag)
                     db.session.commit()
@@ -1414,13 +1397,7 @@ def upload_experiment():
         # Get client configuration file for this population
         # For Standard: client_*.json files containing population name
         # For HPC: client_{name}-{population}.json files
-        client = [
-            f
-            for f in os.listdir(
-                f"{BASE_DIR}{os.sep}y_web{os.sep}experiments{os.sep}{uid}"
-            )
-            if f.endswith(".json") and f.startswith("client") and original_name in f
-        ]
+        client = uploaded.client_files(exp_folder, population.name)
 
         # Handle missing client configs
         if len(client) == 0:
@@ -1494,118 +1471,120 @@ def upload_experiment():
                 )
                 continue  # Skip to next population
 
-        client_config = json.load(
-            open(
-                f"{BASE_DIR}{os.sep}y_web{os.sep}experiments{os.sep}{uid}{os.sep}{client[0]}"
+        for client_file in client:
+            with open(os.path.join(exp_folder, client_file), encoding="utf-8") as f:
+                client_config = json.load(f)
+
+            # Parse client configuration based on experiment type
+            if is_hpc_experiment:
+                # HPC client config has simpler structure
+                # Extract basic information
+                client_name = uploaded.hpc_client_name(
+                    client_config, client_file, population.name
+                )
+                client_days = _matrix_resolve_client_days(client_config, 7)
+
+                # Create minimal Client record for HPC
+                # Many fields will use defaults since HPC config is simpler
+                cl = Client(
+                    id_exp=exp.idexp,
+                    prompt_language=exp.prompt_language,
+                    population_id=population.id,
+                    status=0,
+                    name=client_name,
+                    descr="",
+                    days=client_days,
+                    percentage_new_agents_iteration=0,
+                    percentage_removed_agents_iteration=0,
+                    max_length_thread_reading=10,
+                    reading_from_follower_ratio=0.5,
+                    probability_of_daily_follow=0.1,
+                    attention_window=24,
+                    visibility_rounds=36,
+                    post=0.3,
+                    share=0.2,
+                    image=0.1,
+                    comment=0.2,
+                    read=0.8,
+                    news=0.1,
+                    search=0.1,
+                    vote=0.1,
+                    llm="",
+                    llm_api_key="",
+                    llm_max_tokens=100,
+                    llm_temperature=0.7,
+                    llm_v_agent=0,
+                    llm_v="",
+                    llm_v_api_key="",
+                    llm_v_max_tokens=100,
+                    llm_v_temperature=0.7,
+                )
+            else:
+                # Standard client config - use existing parsing logic
+                cl = Client(
+                    id_exp=exp.idexp,
+                    prompt_language=exp.prompt_language,
+                    population_id=population.id,
+                    status=0,
+                    name=client_config["simulation"]["name"],
+                    descr="",
+                    days=client_config["simulation"]["days"],
+                    percentage_new_agents_iteration=client_config["simulation"][
+                        "percentage_new_agents_iteration"
+                    ],
+                    percentage_removed_agents_iteration=client_config["simulation"][
+                        "percentage_removed_agents_iteration"
+                    ],
+                    max_length_thread_reading=client_config["agents"][
+                        "max_length_thread_reading"
+                    ],
+                    reading_from_follower_ratio=client_config["agents"][
+                        "reading_from_follower_ratio"
+                    ],
+                    probability_of_daily_follow=client_config["agents"][
+                        "probability_of_daily_follow"
+                    ],
+                    attention_window=client_config["agents"]["attention_window"],
+                    visibility_rounds=client_config["posts"]["visibility_rounds"],
+                    post=client_config["simulation"]["actions_likelihood"]["post"],
+                    share=client_config["simulation"]["actions_likelihood"]["share"],
+                    image=client_config["simulation"]["actions_likelihood"]["image"],
+                    comment=client_config["simulation"]["actions_likelihood"][
+                        "comment"
+                    ],
+                    read=client_config["simulation"]["actions_likelihood"]["read"],
+                    news=client_config["simulation"]["actions_likelihood"]["news"],
+                    search=client_config["simulation"]["actions_likelihood"]["search"],
+                    vote=client_config["simulation"]["actions_likelihood"]["cast"],
+                    llm=client_config["servers"]["llm"],
+                    llm_api_key=client_config["servers"]["llm_api_key"],
+                    llm_max_tokens=client_config["servers"]["llm_max_tokens"],
+                    llm_temperature=client_config["servers"]["llm_temperature"],
+                    llm_v_agent=client_config["agents"]["llm_v_agent"],
+                    llm_v=client_config["servers"]["llm_v"],
+                    llm_v_api_key=client_config["servers"]["llm_v_api_key"],
+                    llm_v_max_tokens=client_config["servers"]["llm_v_max_tokens"],
+                    llm_v_temperature=client_config["servers"]["llm_v_temperature"],
+                )
+            db.session.add(cl)
+            db.session.commit()
+
+            # For infinite clients (days = -1), set expected_duration_rounds to -1
+            # For HPC, slots default to 24 (one per hour)
+            if is_hpc_experiment:
+                slots = 24  # HPC uses hourly slots
+            else:
+                slots = client_config.get("simulation", {}).get("slots", 24)
+
+            expected_rounds = -1 if cl.days == -1 else cl.days * slots
+            client_exec = Client_Execution(
+                client_id=cl.id,
+                last_active_hour=-1,
+                last_active_day=-1,
+                expected_duration_rounds=expected_rounds,
             )
-        )
-
-        # Parse client configuration based on experiment type
-        if is_hpc_experiment:
-            # HPC client config has simpler structure
-            # Extract basic information
-            client_name = client_config.get("name", "hpc_client")
-            client_days = _matrix_resolve_client_days(client_config, 7)
-
-            # Create minimal Client record for HPC
-            # Many fields will use defaults since HPC config is simpler
-            cl = Client(
-                id_exp=exp.idexp,
-                prompt_language=exp.prompt_language,
-                population_id=population.id,
-                status=0,
-                name=client_name,
-                descr="",
-                days=client_days,
-                percentage_new_agents_iteration=0,
-                percentage_removed_agents_iteration=0,
-                max_length_thread_reading=10,
-                reading_from_follower_ratio=0.5,
-                probability_of_daily_follow=0.1,
-                attention_window=24,
-                visibility_rounds=36,
-                post=0.3,
-                share=0.2,
-                image=0.1,
-                comment=0.2,
-                read=0.8,
-                news=0.1,
-                search=0.1,
-                vote=0.1,
-                llm="",
-                llm_api_key="",
-                llm_max_tokens=100,
-                llm_temperature=0.7,
-                llm_v_agent=0,
-                llm_v="",
-                llm_v_api_key="",
-                llm_v_max_tokens=100,
-                llm_v_temperature=0.7,
-            )
-        else:
-            # Standard client config - use existing parsing logic
-            cl = Client(
-                id_exp=exp.idexp,
-                prompt_language=exp.prompt_language,
-                population_id=population.id,
-                status=0,
-                name=client_config["simulation"]["name"],
-                descr="",
-                days=client_config["simulation"]["days"],
-                percentage_new_agents_iteration=client_config["simulation"][
-                    "percentage_new_agents_iteration"
-                ],
-                percentage_removed_agents_iteration=client_config["simulation"][
-                    "percentage_removed_agents_iteration"
-                ],
-                max_length_thread_reading=client_config["agents"][
-                    "max_length_thread_reading"
-                ],
-                reading_from_follower_ratio=client_config["agents"][
-                    "reading_from_follower_ratio"
-                ],
-                probability_of_daily_follow=client_config["agents"][
-                    "probability_of_daily_follow"
-                ],
-                attention_window=client_config["agents"]["attention_window"],
-                visibility_rounds=client_config["posts"]["visibility_rounds"],
-                post=client_config["simulation"]["actions_likelihood"]["post"],
-                share=client_config["simulation"]["actions_likelihood"]["share"],
-                image=client_config["simulation"]["actions_likelihood"]["image"],
-                comment=client_config["simulation"]["actions_likelihood"]["comment"],
-                read=client_config["simulation"]["actions_likelihood"]["read"],
-                news=client_config["simulation"]["actions_likelihood"]["news"],
-                search=client_config["simulation"]["actions_likelihood"]["search"],
-                vote=client_config["simulation"]["actions_likelihood"]["cast"],
-                llm=client_config["servers"]["llm"],
-                llm_api_key=client_config["servers"]["llm_api_key"],
-                llm_max_tokens=client_config["servers"]["llm_max_tokens"],
-                llm_temperature=client_config["servers"]["llm_temperature"],
-                llm_v_agent=client_config["agents"]["llm_v_agent"],
-                llm_v=client_config["servers"]["llm_v"],
-                llm_v_api_key=client_config["servers"]["llm_v_api_key"],
-                llm_v_max_tokens=client_config["servers"]["llm_v_max_tokens"],
-                llm_v_temperature=client_config["servers"]["llm_v_temperature"],
-            )
-        db.session.add(cl)
-        db.session.commit()
-
-        # For infinite clients (days = -1), set expected_duration_rounds to -1
-        # For HPC, slots default to 24 (one per hour)
-        if is_hpc_experiment:
-            slots = 24  # HPC uses hourly slots
-        else:
-            slots = client_config.get("simulation", {}).get("slots", 24)
-
-        expected_rounds = -1 if cl.days == -1 else cl.days * slots
-        client_exec = Client_Execution(
-            client_id=cl.id,
-            last_active_hour=-1,
-            last_active_day=-1,
-            expected_duration_rounds=expected_rounds,
-        )
-        db.session.add(client_exec)
-        db.session.commit()
+            db.session.add(client_exec)
+            db.session.commit()
 
     return redirect(request.referrer)
 
