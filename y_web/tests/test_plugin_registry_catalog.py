@@ -187,3 +187,30 @@ def test_community_install_needs_server_side_confirmation():
         encoding="utf-8"
     )
     assert "confirm_community" in page
+
+
+def test_startup_load_knows_the_plugins_of_a_local_registry(tmp_path, monkeypatch):
+    source = tmp_path / "registry.json"
+    source.write_text(json.dumps(_registry(_entry())), encoding="utf-8")
+    monkeypatch.setenv("YSOCIAL_PLUGIN_REGISTRY_URL", str(source))
+
+    catalog.load_catalog_for_startup()
+
+    assert "sentiment_lab" in supported_repos()
+
+
+def test_startup_load_of_a_remote_registry_uses_only_the_cache(tmp_path, monkeypatch):
+    monkeypatch.setenv(
+        "YSOCIAL_PLUGIN_REGISTRY_URL", "https://example.invalid/registry.json"
+    )
+    monkeypatch.setattr(
+        catalog, "_read_remote", lambda *a: pytest.fail("network at start-up")
+    )
+    catalog.cache_path().write_text(
+        json.dumps({"fetched_at": 1.0, "registry": _registry(_entry())}),
+        encoding="utf-8",
+    )
+
+    catalog.load_catalog_for_startup()
+
+    assert "sentiment_lab" in supported_repos()

@@ -342,6 +342,22 @@ def refresh_catalog(*, timeout: float = FETCH_TIMEOUT) -> bool:
     return True
 
 
+def load_catalog_for_startup() -> None:
+    """Make listed plugins known while the app is being built, without network.
+
+    Plugin blueprints are registered by ``create_app``: a plugin that is only
+    listed in the registry must be known by then, however YSocial was started.
+    A registry that is a local file is read directly; a remote one is taken
+    from its cache, and ``start_catalog_refresh`` fetches the fresh copy later.
+    """
+    url = registry_url()
+    if not url:
+        return
+    load_cached_catalog()
+    if not url.lower().startswith(("http://", "https://")):
+        refresh_catalog()
+
+
 def start_catalog_refresh() -> None:
     """At start-up: cached registry right away, fresh copy in the background."""
     if not registry_url():

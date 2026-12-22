@@ -436,6 +436,10 @@ def create_app(db_type="sqlite", desktop_mode=False, config_class=None):
     # first; their templates, static files and own blueprints follow the registration
     from y_web.platforms.discovery import discover_platforms
     from y_web.platforms.extension import install_platform_extensions
+    from y_web.src.external_runtime.catalog import load_catalog_for_startup
+
+    if not app.config.get("TESTING"):
+        load_catalog_for_startup()  # before any plugin is looked up
 
     for repo_key, problems in discover_platforms().items():
         for problem in problems:
