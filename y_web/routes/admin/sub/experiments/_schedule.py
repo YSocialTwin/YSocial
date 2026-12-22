@@ -532,6 +532,32 @@ def _get_clients_to_start(exp):
     return all_clients_completed, clients_to_start
 
 
+# Statuses after which a schedule no longer waits for an experiment.
+_FINISHED_EXP_STATUSES = ("completed", "failed")
+
+
+def _complete_finished_experiments(items, logs):
+    """Mark as completed the stopped experiments whose clients reached their duration."""
+    for item in items:
+        exp = db.session.get(Exps, item.experiment_id)
+        if not exp or exp.running != 0 or exp.exp_status in _FINISHED_EXP_STATUSES:
+            continue
+        all_clients_completed, _clients = _get_clients_to_start(exp)
+        if all_clients_completed:
+            msg = f"Experiment '{exp.exp_name}' reached its duration - completed"
+            logs.append(msg)
+            db.session.add(ExperimentScheduleLog(message=msg, log_type="info"))
+            exp.exp_status = "completed"
+            db.session.commit()
+
+
+def _any_failed_experiment():
+    return (
+        db.session.scalars(select(Exps).filter_by(exp_status="failed")).first()
+        is not None
+    )
+
+
 def _get_or_create_schedule_status():
     """Return the singleton schedule status row, creating it if needed."""
     status = db.session.scalars(select(ExperimentScheduleStatus)).first()
@@ -635,7 +661,7 @@ def _delete_group_if_empty(group):
 
 def _clear_completed_experiment_from_current_group(group, exp, logs):
     """Remove a completed experiment from the current group."""
-    if not group or not exp or exp.exp_status != "completed":
+    if not group or not exp or exp.exp_status not in _FINISHED_EXP_STATUSES:
         return
 
     item = db.session.scalars(
@@ -703,9 +729,10 @@ def _advance_dynamic_schedule(status, logs):
     if current_group_capacity <= 0:
         current_group_capacity = len(current_items)
 
+    _complete_finished_experiments(current_items, logs)
     for item in current_items:
         exp = db.session.get(Exps, item.experiment_id)
-        if exp and exp.exp_status == "completed":
+        if exp and exp.exp_status in _FINISHED_EXP_STATUSES:
             _clear_completed_experiment_from_current_group(current_group, exp, logs)
 
     current_items = _get_ordered_schedule_items(current_group.id)
@@ -772,7 +799,7 @@ def _advance_dynamic_schedule(status, logs):
     active_items = []
     for item in current_items:
         exp = db.session.get(Exps, item.experiment_id)
-        if exp and exp.exp_status != "completed":
+        if exp and exp.exp_status not in _FINISHED_EXP_STATUSES:
             active_items.append(exp)
 
     if active_items:
@@ -830,8 +857,9 @@ def _advance_dynamic_schedule(status, logs):
             db.session.delete(group)
         db.session.commit()
 
-        db.session.execute(delete(ExperimentScheduleLog))
-        db.session.commit()
+        if not _any_failed_experiment():
+            db.session.execute(delete(ExperimentScheduleLog))
+            db.session.commit()
 
         return {
             "success": True,
@@ -1109,12 +1137,13 @@ def _do_check_schedule_progress():
         # Check if all experiments in current group are completed
         items = _get_ordered_schedule_items(status.current_group_id)
         all_completed = True
+        _complete_finished_experiments(items, [])
 
         for item in items:
             exp = db.session.get(Exps, item.experiment_id)
             if exp:
-                # Check if experiment is completed
-                if exp.exp_status != "completed":
+                # Check if experiment is finished (completed, or given up on)
+                if exp.exp_status not in _FINISHED_EXP_STATUSES:
                     all_completed = False
                     break
 
@@ -1199,9 +1228,10 @@ def _do_check_schedule_progress():
                 db.session.delete(group)
             db.session.commit()
 
-            # Clear all schedule logs after successful completion
-            db.session.execute(delete(ExperimentScheduleLog))
-            db.session.commit()
+            # Clear the schedule logs, unless they explain a failed experiment
+            if not _any_failed_experiment():
+                db.session.execute(delete(ExperimentScheduleLog))
+                db.session.commit()
 
             return {
                 "success": True,

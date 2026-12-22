@@ -335,8 +335,9 @@ class TestHPCExecutionLogMonitoring:
                 / "logs"
                 / f"{client.name}_execution.log"
             )
-            assert execution_log.exists()
-            assert execution_log.read_text(encoding="utf-8") == ""
+            content = execution_log.read_text(encoding="utf-8")
+            assert "ActorDiedError" in content
+            assert "YSocial restart marker" in content
 
             updated_exp = db.session.scalars(
                 select(Exps).filter_by(idexp=exp.idexp)

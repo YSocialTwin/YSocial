@@ -58,6 +58,14 @@ _FATAL_CLIENT_ERROR_MARKERS = {
     "owner worker exit type: system_error",
 }
 
+# Appended to execution logs before a restart: the monitor ignores everything above it.
+_RESTART_MARKER = "YSocial restart marker"
+# Consecutive restarts allowed without any progress, and the delay before the second one.
+_MAX_RESTART_ATTEMPTS = 3
+_RESTART_BACKOFF_SECONDS = 60
+# Per-process restart state: exp_id -> {"attempts", "progress", "retry_at"}
+_HPC_RESTART_STATE = {}
+
 
 def _elapsed_time_from_hourly_summary(day, slot, slots_per_day=24):
     """
@@ -78,7 +86,7 @@ def _elapsed_time_from_hourly_summary(day, slot, slots_per_day=24):
     return (day - 1) * slots_per_day + slot
 
 
-def _read_execution_log_tail(execution_log_path, tail_bytes: int = 65536):
+def _read_raw_execution_log_tail(execution_log_path, tail_bytes: int = 65536):
     """
     Read the tail of an execution log and return the raw lines plus the last line.
 
@@ -116,16 +124,28 @@ def _read_execution_log_tail(execution_log_path, tail_bytes: int = 65536):
         return None, None
 
 
-def _clear_hpc_execution_logs(exp_id: int) -> int:
-    """
-    Remove stale execution-log contents for a restarting HPC experiment.
+def _read_execution_log_tail(execution_log_path, tail_bytes: int = 65536):
+    """Tail of the execution log, limited to what follows the last restart marker."""
+    lines, last_line = _read_raw_execution_log_tail(execution_log_path, tail_bytes)
+    if not lines:
+        return lines, last_line
+    for index in range(len(lines) - 1, -1, -1):
+        if _RESTART_MARKER in lines[index]:
+            lines = lines[index + 1 :]
+            return lines, lines[-1].strip() if lines else ""
+    return lines, last_line
 
-    The monitor only inspects the current ``*_execution.log`` file, so clearing
-    it before a restart prevents the same fatal line from being re-detected on
-    every monitor tick.
+
+def _mark_execution_logs_restarted(exp_id: int) -> int:
+    """
+    Append a restart marker to each execution log of an HPC experiment.
+
+    The monitor only looks at what follows the marker, so an old fatal line is not
+    detected again, while the logs keep the history (cause of the failure, and the
+    progress records some runtimes resume from).
 
     Returns:
-        int: Number of execution-log files that were cleared or removed.
+        int: Number of execution logs that were marked.
     """
     try:
         from y_web.src.hpc.server import _resolve_hpc_experiment_folder
@@ -134,36 +154,36 @@ def _clear_hpc_execution_logs(exp_id: int) -> int:
         if not exp:
             return 0
 
-        exp_folder = _resolve_hpc_experiment_folder(exp)
-        logs_dir = os.path.join(exp_folder, "logs")
+        logs_dir = os.path.join(_resolve_hpc_experiment_folder(exp), "logs")
         if not os.path.isdir(logs_dir):
             return 0
 
-        cleared = 0
+        marker = json.dumps({"level": "INFO", "message": _RESTART_MARKER}) + "\n"
+        marked = 0
         for entry_name in os.listdir(logs_dir):
-            if "_execution.log" not in entry_name:
-                continue
-
             entry_path = os.path.join(logs_dir, entry_name)
-            if not os.path.isfile(entry_path):
+            if not entry_name.endswith("_execution.log") or not os.path.isfile(
+                entry_path
+            ):
                 continue
-
             try:
-                if entry_name.endswith(".gz"):
-                    os.remove(entry_path)
-                else:
-                    with open(entry_path, "w", encoding="utf-8"):
-                        pass
-                cleared += 1
-            except Exception as exc:
+                with open(entry_path, "rb+") as f:
+                    size = f.seek(0, os.SEEK_END)
+                    prefix = b""
+                    if size:
+                        f.seek(size - 1)
+                        if f.read(1) != b"\n":
+                            prefix = b"\n"
+                    f.write(prefix + marker.encode("utf-8"))
+                marked += 1
+            except OSError as exc:
                 logger.warning(
-                    f"Failed to clear stale execution log {entry_path}: {exc}",
-                    exc_info=True,
+                    f"Failed to mark execution log {entry_path}: {exc}", exc_info=True
                 )
-        return cleared
+        return marked
     except Exception as exc:
         logger.warning(
-            f"Unable to clear execution logs for experiment {exp_id}: {exc}",
+            f"Unable to mark execution logs for experiment {exp_id}: {exc}",
             exc_info=True,
         )
         return 0
@@ -909,137 +929,277 @@ def _stop_hpc_experiment_after_client_failure(exp_id: int, reason: str = "") -> 
         return False
 
 
+def _active_schedule_group_name(exp_id: int):
+    """Name of the running schedule group that holds the experiment, else ``None``."""
+    from y_web.src.models import ExperimentScheduleGroup, ExperimentScheduleStatus
+
+    if not _experiment_is_in_active_schedule_group(exp_id):
+        return None
+    status = db.session.scalars(select(ExperimentScheduleStatus)).first()
+    group = db.session.get(ExperimentScheduleGroup, status.current_group_id)
+    return group.name if group else "Unknown"
+
+
+def _add_schedule_log(message: str, log_type: str) -> None:
+    from y_web.src.models import ExperimentScheduleLog
+
+    db.session.add(ExperimentScheduleLog(message=message, log_type=log_type))
+    db.session.commit()
+
+
+def _experiment_progress(exp_id: int) -> int:
+    """Total rounds played by the clients of an experiment."""
+    total = 0
+    for client in db.session.scalars(select(Client).filter_by(id_exp=exp_id)).all():
+        client_exec = db.session.scalars(
+            select(Client_Execution).filter_by(client_id=client.id)
+        ).first()
+        if client_exec:
+            total += max(client_exec.elapsed_time or 0, 0)
+    return total
+
+
+def _client_reached_completion(
+    exp_id, client_id, client_log_path, execution_log_path
+) -> bool:
+    """
+    Re-read the logs of a client that looks failed and tell whether it had finished.
+
+    A client can exit between the progress update and the process check, or die
+    while shutting down after its last round: neither is a failure.
+    """
+    if client_log_path and os.path.exists(client_log_path):
+        update_client_execution_from_log(client_id, client_log_path)
+    client_exec = db.session.scalars(
+        select(Client_Execution).filter_by(client_id=client_id)
+    ).first()
+    if not client_exec or client_exec.terminal_state in {"manual_stop", "paused"}:
+        return False
+    expected = client_exec.expected_duration_rounds or 0
+    if expected > 0 and client_exec.elapsed_time >= expected:
+        return True
+    if not execution_log_path or not os.path.exists(execution_log_path):
+        return False
+    lines, _ = _read_execution_log_tail(execution_log_path)
+    return bool(lines) and check_hpc_client_execution_completion(
+        exp_id, client_id, execution_log_path
+    )
+
+
+def _give_up_on_schedule_experiment(exp, group_name: str) -> None:
+    """Flag an experiment that cannot be restarted, so that its group can move on."""
+    _HPC_RESTART_STATE.pop(exp.idexp, None)
+    exp.running = 0
+    exp.exp_status = "failed"
+    db.session.commit()
+    _add_schedule_log(
+        f"Experiment '{exp.exp_name}' in schedule group '{group_name}' failed "
+        f"{_MAX_RESTART_ATTEMPTS} restarts without progress. Marked as failed: "
+        "the schedule will go on without it.",
+        "error",
+    )
+
+
+def _queue_schedule_restart(exp, group_name: str) -> bool:
+    """Plan the next restart with a growing delay, or give up after the last one."""
+    state = _HPC_RESTART_STATE[exp.idexp]
+    if state["attempts"] >= _MAX_RESTART_ATTEMPTS:
+        _give_up_on_schedule_experiment(exp, group_name)
+        return False
+    delay = _RESTART_BACKOFF_SECONDS * 2 ** (state["attempts"] - 1)
+    state["retry_at"] = time.monotonic() + delay
+    _add_schedule_log(
+        f"Experiment '{exp.exp_name}' will be restarted in {delay} seconds "
+        f"(attempt {state['attempts'] + 1} of {_MAX_RESTART_ATTEMPTS}).",
+        "warning",
+    )
+    return True
+
+
+def _abort_partial_start(exp_id: int) -> None:
+    """Stop whatever a failed restart left behind."""
+    try:
+        from y_web.src.hpc.client import stop_hpc_client
+        from y_web.src.hpc.server import stop_hpc_server
+
+        for client in db.session.scalars(
+            select(Client).filter_by(id_exp=exp_id, status=1)
+        ).all():
+            stop_hpc_client(client, terminal_state="failed")
+            client.status = 0
+            client.pid = None
+        stop_hpc_server(exp_id)
+    except Exception as exc:
+        logger.warning(
+            f"Unable to clean up after a failed restart of experiment {exp_id}: {exc}",
+            exc_info=True,
+        )
+        db.session.rollback()
+    exp = db.session.scalars(select(Exps).filter_by(idexp=exp_id)).first()
+    if exp:
+        exp.running = 0
+        exp.exp_status = "stopped"
+        db.session.commit()
+
+
+def _launch_schedule_restart(exp, clients_to_start, group_name: str) -> bool:
+    """Start the server and the unfinished clients of a failed experiment."""
+    from y_web.src.models import Population
+    from y_web.src.simulation.execution_backend import (
+        start_client_for_experiment,
+        start_server_for_experiment,
+    )
+
+    exp_id = exp.idexp
+    state = _HPC_RESTART_STATE[exp_id]
+    state["attempts"] += 1
+    state["retry_at"] = None
+    state["progress"] = _experiment_progress(exp_id)
+
+    restarted_clients = 0
+    try:
+        _mark_execution_logs_restarted(exp_id)
+
+        exp.running = 1
+        exp.exp_status = "active"
+        db.session.commit()
+
+        start_server_for_experiment(exp)
+        time.sleep(3)
+
+        for client in clients_to_start:
+            if client.status != 0:
+                continue
+            population = db.session.scalars(
+                select(Population).filter_by(id=client.population_id)
+            ).first()
+            if not population:
+                continue
+            start_client_for_experiment(exp, client, population, resume=True)
+            client.status = 1
+            restarted_clients += 1
+            db.session.commit()
+    except Exception as exc:
+        logger.error(
+            f"Error restarting experiment {exp_id} after failure: {exc}", exc_info=True
+        )
+        db.session.rollback()
+        restarted_clients = 0
+        error = str(exc)[:200]
+    else:
+        error = "no client could be started"
+
+    if restarted_clients == 0:
+        _abort_partial_start(exp_id)
+        exp = db.session.scalars(select(Exps).filter_by(idexp=exp_id)).first()
+        _add_schedule_log(
+            f"Restart of experiment '{exp.exp_name}' failed: {error}.", "warning"
+        )
+        _queue_schedule_restart(exp, group_name)
+        return False
+
+    _add_schedule_log(
+        f"Experiment '{exp.exp_name}' restarted automatically in "
+        f"schedule group '{group_name}' ({restarted_clients} client(s) restarted).",
+        "success",
+    )
+    return True
+
+
 def _restart_failed_schedule_experiment(exp_id: int, reason: str = "") -> bool:
     """
-    Restart a failed HPC experiment if it belongs to the active schedule group.
+    Recover a failed HPC experiment that belongs to the active schedule group.
 
-    The restart is only attempted for experiments that are part of the currently
-    running schedule group. Both the failure and the restart are written to the
-    experiment schedule log so the user can see each recovery attempt.
+    An experiment whose clients all reached their duration is marked completed.
+    Otherwise the first restart is immediate; further failures without progress
+    are retried with a growing delay and, after ``_MAX_RESTART_ATTEMPTS``, the
+    experiment is marked as failed. Every step is written to the schedule log.
     """
     try:
         from y_web.routes.admin.sub.experiments._blueprint import _schedule_check_lock
         from y_web.routes.admin.sub.experiments._schedule import _get_clients_to_start
-        from y_web.src.models import (
-            ExperimentScheduleGroup,
-            ExperimentScheduleItem,
-            ExperimentScheduleLog,
-            ExperimentScheduleStatus,
-            Population,
-        )
-        from y_web.src.simulation.execution_backend import (
-            start_client_for_experiment,
-            start_server_for_experiment,
-        )
 
         with _schedule_check_lock:
             exp = db.session.scalars(select(Exps).filter_by(idexp=exp_id)).first()
-            if not exp:
+            group_name = _active_schedule_group_name(exp_id) if exp else None
+            if group_name is None:
                 return False
 
-            schedule_status = db.session.scalars(
-                select(ExperimentScheduleStatus)
-            ).first()
-            if (
-                not schedule_status
-                or not schedule_status.is_running
-                or not schedule_status.current_group_id
-            ):
-                return False
-
-            schedule_item = db.session.scalars(
-                select(ExperimentScheduleItem).filter_by(
-                    experiment_id=exp_id,
-                    group_id=schedule_status.current_group_id,
-                )
-            ).first()
-            if not schedule_item:
-                return False
-
-            group = db.session.get(
-                ExperimentScheduleGroup, schedule_status.current_group_id
-            )
-            group_name = group.name if group else "Unknown"
-            restart_reason = f" ({reason})" if reason else ""
-
-            db.session.add(
-                ExperimentScheduleLog(
-                    message=(
-                        f"Experiment '{exp.exp_name}' failed in running schedule "
-                        f"group '{group_name}'{restart_reason}. Restarting automatically."
-                    ),
-                    log_type="warning",
-                )
-            )
-            db.session.commit()
-
-            cleared_logs = _clear_hpc_execution_logs(exp_id)
-            if cleared_logs > 0:
-                db.session.add(
-                    ExperimentScheduleLog(
-                        message=(
-                            f"Cleared {cleared_logs} stale execution log(s) before "
-                            f"restarting experiment '{exp.exp_name}' in schedule group "
-                            f"'{group_name}'."
-                        ),
-                        log_type="info",
-                    )
-                )
+            all_completed, clients_to_start = _get_clients_to_start(exp)
+            if all_completed:
+                _HPC_RESTART_STATE.pop(exp_id, None)
+                exp.running = 0
+                exp.exp_status = "completed"
                 db.session.commit()
-
-            _, clients_to_start = _get_clients_to_start(exp)
+                _add_schedule_log(
+                    f"Experiment '{exp.exp_name}' had already reached its duration: "
+                    "marked as completed.",
+                    "success",
+                )
+                return True
             if not clients_to_start:
-                db.session.add(
-                    ExperimentScheduleLog(
-                        message=(
-                            f"Experiment '{exp.exp_name}' has no clients to restart "
-                            f"after failure in schedule group '{group_name}'."
-                        ),
-                        log_type="warning",
-                    )
-                )
-                db.session.commit()
                 return False
 
-            exp.running = 1
-            exp.exp_status = "active"
-            db.session.commit()
-
-            start_server_for_experiment(exp)
-            time.sleep(3)
-
-            restarted_clients = 0
-            for client in clients_to_start:
-                if client.status != 0:
-                    continue
-                population = db.session.scalars(
-                    select(Population).filter_by(id=client.population_id)
-                ).first()
-                if not population:
-                    continue
-                start_client_for_experiment(exp, client, population, resume=True)
-                client.status = 1
-                restarted_clients += 1
-                db.session.commit()
-
-            db.session.add(
-                ExperimentScheduleLog(
-                    message=(
-                        f"Experiment '{exp.exp_name}' restarted automatically in "
-                        f"schedule group '{group_name}' "
-                        f"({restarted_clients} client(s) restarted)."
-                    ),
-                    log_type="success" if restarted_clients > 0 else "warning",
-                )
+            restart_reason = f" ({reason})" if reason else ""
+            _add_schedule_log(
+                f"Experiment '{exp.exp_name}' failed in running schedule "
+                f"group '{group_name}'{restart_reason}. Restarting automatically.",
+                "warning",
             )
-            db.session.commit()
-            return restarted_clients > 0
+
+            progress = _experiment_progress(exp_id)
+            state = _HPC_RESTART_STATE.get(exp_id)
+            if state is None or progress > state["progress"]:
+                state = {"attempts": 0, "progress": progress, "retry_at": None}
+                _HPC_RESTART_STATE[exp_id] = state
+
+            if state["attempts"] == 0:
+                return _launch_schedule_restart(exp, clients_to_start, group_name)
+            return _queue_schedule_restart(exp, group_name)
     except Exception as e:
         logger.error(
             f"Error restarting experiment {exp_id} after failure: {e}", exc_info=True
         )
         db.session.rollback()
         return False
+
+
+def _process_pending_schedule_restarts() -> None:
+    """Run the delayed restarts that are due."""
+    if not _HPC_RESTART_STATE:
+        return
+    try:
+        from y_web.routes.admin.sub.experiments._blueprint import _schedule_check_lock
+        from y_web.routes.admin.sub.experiments._schedule import _get_clients_to_start
+        from y_web.src.models import ExperimentScheduleStatus
+
+        with _schedule_check_lock:
+            status = db.session.scalars(select(ExperimentScheduleStatus)).first()
+            if not status or not status.is_running:
+                _HPC_RESTART_STATE.clear()
+                return
+
+            for exp_id, state in list(_HPC_RESTART_STATE.items()):
+                if state["retry_at"] is None or time.monotonic() < state["retry_at"]:
+                    continue
+                exp = db.session.scalars(select(Exps).filter_by(idexp=exp_id)).first()
+                group_name = _active_schedule_group_name(exp_id) if exp else None
+                # Dropped if somebody else took care of the experiment meanwhile.
+                if (
+                    group_name is None
+                    or exp.running != 0
+                    or exp.exp_status != "stopped"
+                ):
+                    _HPC_RESTART_STATE.pop(exp_id, None)
+                    continue
+                _, clients_to_start = _get_clients_to_start(exp)
+                if not clients_to_start:
+                    _HPC_RESTART_STATE.pop(exp_id, None)
+                    continue
+                _launch_schedule_restart(exp, clients_to_start, group_name)
+    except Exception as exc:
+        logger.error(f"Error processing delayed restarts: {exc}", exc_info=True)
+        db.session.rollback()
 
 
 def check_and_terminate_hpc_experiment(exp_id):
@@ -1194,6 +1354,7 @@ def check_and_terminate_hpc_experiment(exp_id):
             )
 
             logger.info(f"HPC experiment {exp_id} terminated successfully")
+            _HPC_RESTART_STATE.pop(exp_id, None)
             _clear_hpc_experiment_seen_running_client(exp_id)
             return True
         else:
@@ -1243,6 +1404,8 @@ def monitor_hpc_client_execution_logs():
     BASE_DIR = get_writable_path()
 
     try:
+        _process_pending_schedule_restarts()
+
         # Get all running HPC experiments
         hpc_experiments = db.session.scalars(
             select(Exps).filter_by(simulator_type="HPC", running=1)
@@ -1387,6 +1550,14 @@ def monitor_hpc_client_execution_logs():
                             lines = []
 
                         if _tail_contains_fatal_client_error(lines):
+                            if _client_reached_completion(
+                                exp.idexp,
+                                client.id,
+                                client_log_path,
+                                execution_log_path,
+                            ):
+                                mark_hpc_client_as_completed(exp.idexp, client.id)
+                                continue
                             reason = f"fatal runtime error reported in {client.name} execution log"
                             print(f"[HPC Monitor] {reason}")
                             if _mark_hpc_client_as_failed(
@@ -1440,6 +1611,14 @@ def monitor_hpc_client_execution_logs():
                     ):
                         terminal_state = getattr(client_exec, "terminal_state", None)
                         if terminal_state not in {"manual_stop", "paused", "completed"}:
+                            if _client_reached_completion(
+                                exp.idexp,
+                                client.id,
+                                client_log_path,
+                                execution_log_path,
+                            ):
+                                mark_hpc_client_as_completed(exp.idexp, client.id)
+                                continue
                             reason = (
                                 f"PID {getattr(client, 'pid', None)} no longer alive "
                                 f"for client {client.name}"

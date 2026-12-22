@@ -337,7 +337,7 @@ var AdminDashboard = (function() {
       const clientCountBadge = clientCount > 0 ?
           '<span style="background: #e0e0e0; color: #666; font-size: 0.6em; padding: 0 4px; border-radius: 6px; line-height: 1.4;" title="' + YI18n.t('Clients') + '">' + clientCount + '</span>' : '';
 
-      const progressBadge = (expStatus === 'stopped' || expStatus === 'scheduled') ?
+      const progressBadge = (expStatus === 'stopped' || expStatus === 'scheduled' || expStatus === 'failed') ?
           '<span style="background: linear-gradient(90deg, #039be5 0%, #00b4d8 100%); color: white; font-size: 0.65em; padding: 1px 6px; border-radius: 8px; font-weight: 600; line-height: 1.4; white-space: nowrap;" title="' + YI18n.t('Current execution progress') + '">\n              ' + YI18n.t('Execution: {progresslabel}', {progresslabel: progressLabel}) + '\n          </span>' : '';
     
       const runButton = exp.running === 0 ?

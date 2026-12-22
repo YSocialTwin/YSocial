@@ -683,7 +683,7 @@ def dashboard_experiments_by_status(status):
             experiments.append(exp)
         elif status == "completed" and exp_status == "completed":
             experiments.append(exp)
-        elif status == "stopped" and exp_status in ("stopped", "scheduled"):
+        elif status == "stopped" and exp_status in ("stopped", "scheduled", "failed"):
             experiments.append(exp)
 
     total = len(experiments)

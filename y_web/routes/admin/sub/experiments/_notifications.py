@@ -424,7 +424,9 @@ def _resolve_bulk_experiment_ids(exp_ids_payload, admin_user=None):
         query = visible_query
         if status_filter:
             if status_filter == "stopped_scheduled":
-                query = query.filter(Exps.exp_status.in_(["stopped", "scheduled"]))
+                query = query.filter(
+                    Exps.exp_status.in_(["stopped", "scheduled", "failed"])
+                )
             else:
                 query = query.filter(Exps.exp_status == status_filter)
         return [exp.idexp for exp in query.all()]
@@ -435,7 +437,9 @@ def _resolve_bulk_experiment_ids(exp_ids_payload, admin_user=None):
         query = visible_query.filter(Exps.exp_group == group_name)
         if status_filter:
             if status_filter == "stopped_scheduled":
-                query = query.filter(Exps.exp_status.in_(["stopped", "scheduled"]))
+                query = query.filter(
+                    Exps.exp_status.in_(["stopped", "scheduled", "failed"])
+                )
             else:
                 query = query.filter(Exps.exp_status == status_filter)
         return [exp.idexp for exp in query.all()]

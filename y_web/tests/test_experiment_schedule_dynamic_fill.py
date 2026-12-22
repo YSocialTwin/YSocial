@@ -159,7 +159,7 @@ def test_check_progress_preserves_default_batch_progression():
         dynamic_filling_enabled=0,
     )
     current_item = SimpleNamespace(experiment_id=7)
-    current_exp = SimpleNamespace(exp_status="active")
+    current_exp = SimpleNamespace(exp_status="active", running=1)
 
     with (
         patch(

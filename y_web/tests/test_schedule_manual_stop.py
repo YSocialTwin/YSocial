@@ -45,7 +45,8 @@ def test_schedule_progress_only_advances_on_completed_experiments():
         str(_REPO_ROOT / "y_web/routes/admin/sub/experiments/_schedule.py")
     ).read_text(encoding="utf-8")
 
-    assert 'if exp.exp_status != "completed":' in schedule_source
+    assert "if exp.exp_status not in _FINISHED_EXP_STATUSES:" in schedule_source
+    assert '_FINISHED_EXP_STATUSES = ("completed", "failed")' in schedule_source
     assert "current_group.is_completed = 1" in schedule_source
 
 

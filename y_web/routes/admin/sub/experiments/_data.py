@@ -251,7 +251,9 @@ def experiments_data():
     if exp_status_filter:
         if exp_status_filter == "stopped_scheduled":
             # Include both 'stopped' and 'scheduled' statuses
-            query = query.filter(Exps.exp_status.in_(["stopped", "scheduled"]))
+            query = query.filter(
+                Exps.exp_status.in_(["stopped", "scheduled", "failed"])
+            )
         else:
             query = query.filter(Exps.exp_status == exp_status_filter)
 
