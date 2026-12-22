@@ -97,26 +97,26 @@
     }
     
     /* Sidebar body - vertical list with no extra spacing */
-    .dashboard-aside-body {
+    .dashboard-aside .dashboard-aside-body {
         display: flex;
         flex-direction: column;
         padding: 0;
         margin: 0;
     }
     
-    .dashboard-aside-body hr {
+    .dashboard-aside .dashboard-aside-body hr {
         width: calc(100% - 32px);
         margin: 0 16px;
         border: none;
         border-top: 1px solid #e6e6e6;
     }
     
-    .dashboard-aside-body hr:first-child {
+    .dashboard-aside .dashboard-aside-body hr:first-child {
         display: none; /* Hide the first hr after logo */
     }
     
     /* Standard mobile menu item - compact padding */
-    .dashboard-aside-link {
+    .dashboard-aside .dashboard-aside-link {
         display: flex;
         align-items: center;
         width: 100%;
@@ -127,52 +127,52 @@
         border-left: 3px solid transparent;
     }
     
-    .dashboard-aside-link div {
+    .dashboard-aside .dashboard-aside-link div {
         display: flex;
         align-items: center;
         gap: 12px;
         width: 100%;
     }
     
-    .dashboard-aside-link svg {
+    .dashboard-aside .dashboard-aside-link svg {
         width: 20px !important;
         height: 20px !important;
         color: #555;
         flex-shrink: 0;
     }
     
-    .dashboard-aside-link span {
+    .dashboard-aside .dashboard-aside-link span {
         font-size: 0.9em;
         font-weight: 500;
         color: #333;
     }
     
-    .dashboard-aside-link:hover {
+    .dashboard-aside .dashboard-aside-link:hover {
         background: #f5f5f5;
         border-left-color: #039be5;
     }
     
-    .dashboard-aside-link:hover svg {
+    .dashboard-aside .dashboard-aside-link:hover svg {
         color: #039be5;
     }
     
-    .dashboard-aside-link:hover span {
+    .dashboard-aside .dashboard-aside-link:hover span {
         color: #039be5;
     }
     
     /* Active state for current page */
-    .dashboard-aside-link.active {
+    .dashboard-aside .dashboard-aside-link.active {
         background: #e3f2fd;
         border-left-color: #039be5;
     }
     
-    .dashboard-aside-link.active svg,
-    .dashboard-aside-link.active span {
+    .dashboard-aside .dashboard-aside-link.active svg,
+    .dashboard-aside .dashboard-aside-link.active span {
         color: #039be5;
     }
     
     /* Footer section - no spacing, directly after body */
-    .dashboard-aside-end {
+    .dashboard-aside .dashboard-aside-end {
         display: flex;
         flex-direction: column;
         padding: 0;
@@ -200,15 +200,15 @@
      * that row is a flex container here, so `margin-left: auto` pushes
      * it to the far right for free, with no absolute positioning to
      * fight with core.css's desktop flyout rules for the same class. */
-    .dashboard-aside-group {
+    .dashboard-aside .dashboard-aside-group {
         width: 100%;
     }
 
-    .dashboard-aside-submenu-title {
+    .dashboard-aside .dashboard-aside-submenu-title {
         display: none; /* redundant: the toggle row above already shows the label while expanded */
     }
 
-    .dashboard-aside-group-chevron {
+    .dashboard-aside .dashboard-aside-group-chevron {
         display: inline-flex !important;
         margin-left: auto;
         width: 16px !important;
@@ -218,12 +218,12 @@
         transition: transform 0.2s ease;
     }
 
-    .dashboard-aside-group-toggle[aria-expanded="true"] .dashboard-aside-group-chevron {
+    .dashboard-aside .dashboard-aside-group-toggle[aria-expanded="true"] .dashboard-aside-group-chevron {
         transform: rotate(90deg);
         color: #039be5;
     }
 
-    .dashboard-aside-submenu {
+    .dashboard-aside .dashboard-aside-submenu {
         display: flex;
         flex-direction: column;
         gap: 2px;
@@ -233,29 +233,88 @@
         transition: max-height 0.25s ease;
     }
 
-    .dashboard-aside-group.is-open .dashboard-aside-submenu {
-        max-height: 360px;
+    .dashboard-aside .dashboard-aside-group.is-open .dashboard-aside-submenu {
+        max-height: 1000px;
     }
 
-    .dashboard-aside-sublink {
+    .dashboard-aside .dashboard-aside-sublink {
         padding-left: 52px !important;
         border-radius: 0 !important;
     }
 
-    .dashboard-aside-sublink:hover {
+    .dashboard-aside .dashboard-aside-sublink:hover {
         background: #f0f0f0;
     }
 
-    .dashboard-aside-sublink.active,
-    .dashboard-aside-sublink.is-active {
+    .dashboard-aside .dashboard-aside-sublink.active,
+    .dashboard-aside .dashboard-aside-sublink.is-active {
         background: #e3f2fd;
         border-left-color: #039be5 !important;
         color: #039be5 !important;
     }
 
-    .dashboard-aside-sublink.active svg,
-    .dashboard-aside-sublink.is-active svg {
+    .dashboard-aside .dashboard-aside-sublink.active svg,
+    .dashboard-aside .dashboard-aside-sublink.is-active svg {
         color: #039be5 !important;
+    }
+
+    /* core.css turns the rail into a horizontal 60px/70px bar below 768px and
+     * opens the groups as flyouts beside it: inside this drawer they would be
+     * clipped out of sight, so both are undone here. */
+    .dashboard-aside {
+        flex-direction: column;
+        width: 260px;
+        height: 100vh;
+        height: 100dvh;
+    }
+
+    .dashboard-aside .dashboard-aside-brand {
+        width: 100%;
+        height: auto;
+        flex-shrink: 0;
+    }
+
+    .dashboard-aside .dashboard-aside-body {
+        flex-grow: 0;
+        justify-content: flex-start;
+        flex-shrink: 0;
+    }
+
+    .dashboard-aside .dashboard-aside-link {
+        width: 100%;
+        height: auto;
+        min-height: 44px;
+        justify-content: flex-start;
+        text-align: left;
+    }
+
+    .dashboard-aside .dashboard-aside-end {
+        width: 100%;
+        height: auto;
+        margin-top: auto;
+        flex-shrink: 0;
+    }
+
+    .dashboard-aside .dashboard-aside-submenu {
+        position: static;
+        width: 100%;
+        min-width: 0;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        box-shadow: none;
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+        transform: none;
+    }
+
+    .dashboard-aside .dashboard-aside-group.is-open .dashboard-aside-submenu {
+        max-height: 1000px;
+        opacity: 1;
+        visibility: visible;
+        pointer-events: auto;
     }
 }
 
@@ -494,3 +553,17 @@
 .join-menu-group svg { width: 14px; height: 14px; }
 .join-menu-group .join-menu-count { margin-left: auto; font-weight: 600; background: #eef0f3; border-radius: 999px; padding: 0 7px; }
 .join-menu-item { padding-left: 38px; }
+
+/* Portrait tablets keep core.css's horizontal bar, whose 60x60 link size also
+ * caught the submenu entries and left Admin and About stacked out of the bar. */
+@media screen and (min-width: 769px) and (max-width: 1024px) and (orientation: portrait) {
+    .dashboard-aside .dashboard-aside-end {
+        display: flex;
+        width: auto;
+    }
+
+    .dashboard-aside .dashboard-aside-sublink {
+        height: auto;
+        width: 100%;
+    }
+}

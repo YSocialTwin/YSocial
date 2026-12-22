@@ -189,3 +189,19 @@ class TestGlobalStyleBlockCount:
             f"Expected a decrease of at least 2 <style> blocks from the T1 "
             f"baseline of 73, but only found {decrease} (current: {total})."
         )
+
+
+def test_mobile_drawer_rules_outweigh_the_core_rail_rules():
+    """core.css styles the rail as ``.dashboard-aside .x``: a bare ``.x`` rule loses
+    to it, and the submenus open as flyouts clipped out of the mobile drawer."""
+    with open(RESPONSIVE_CSS, encoding="utf-8") as handle:
+        css = handle.read()
+
+    bare = re.findall(
+        r"(?m)^\s+(\.dashboard-aside-(?:body|link|group|submenu|sublink|end)[^{,]*)",
+        css.split("/* Tutorial highlighting")[0],
+    )
+    assert bare == []
+    assert re.search(
+        r"\.dashboard-aside \.dashboard-aside-submenu \{\s*position: static;", css
+    )
