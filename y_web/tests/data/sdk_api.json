@@ -187,6 +187,7 @@
         "generate_hpc_server_config": "(**options: 'Any') -> 'dict'",
         "hpc_experiment_folder": "(experiment: 'Any') -> 'str'",
         "register_uploaded_hpc_experiment": "(*, name: 'str', uid: 'str', platform_type: 'str', exp_group: 'str', port: 'int', prompt_language: 'Any' = None, host: 'str' = '127.0.0.1') -> 'Any'",
+        "restore_uploaded_clients": "(experiment: 'Any', exp_dir: 'str', register_population: 'Any' = None) -> 'int'",
         "set_client_run_length": "(client_config: 'str', client: 'Any', unlimited_value: 'int' = -1) -> 'None'",
         "suggested_port": "() -> 'Optional[int]'",
         "sync_client_duration": "(client_config: 'str', client: 'Any') -> 'Optional[int]'",
@@ -291,7 +292,7 @@
       }
     }
   },
-  "platform_api": "1.6",
+  "platform_api": "1.7",
   "provider_hooks": {
     "after_follow_url": "(self, exp_id: 'int', referrer: 'str') -> 'Optional[str]'",
     "after_hpc_server_started": "(self, exp: 'Any') -> 'None'",

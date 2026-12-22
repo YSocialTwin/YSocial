@@ -66,10 +66,11 @@ def test_api_compatibility():
     assert api_problem("1.3") is None
     assert api_problem("1.4") is None
     assert api_problem("1.5") is None
+    assert api_problem("1.6") is None
     assert (
-        api_problem("1.6") is None
-    )  # older providers (1.0 to 1.5) and current ones (1.6) run
-    assert api_problem("1.7") is not None  # newer than the core knows
+        api_problem("1.7") is None
+    )  # older providers (1.0 to 1.6) and current ones (1.7) run
+    assert api_problem("1.8") is not None  # newer than the core knows
     assert api_problem("2.0") is not None
     assert api_problem("x") is not None
 
@@ -165,7 +166,8 @@ def test_schema_module_runs_after_discovery(tmp_path, world, monkeypatch):
         ("1.4", True),
         ("1.5", True),
         ("1.6", True),
-        ("1.7", False),
+        ("1.7", True),
+        ("1.8", False),
         ("2.0", False),
     ],
 )

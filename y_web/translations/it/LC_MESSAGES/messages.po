@@ -26309,3 +26309,23 @@ msgstr ""
 #: y_web/routes/admin/sub/experiments/_crud.py
 msgid "The uploaded file is not a readable zip archive."
 msgstr "Il file caricato non è un archivio zip leggibile."
+
+#: external/YCreator/ysocial_platform/creator/upload.py
+msgid "Creator experiment imported with its populations and clients."
+msgstr "Esperimento Creator importato con le sue popolazioni e i suoi client."
+
+#: external/YDating/ysocial_platform/dating/upload.py
+msgid "Dating experiment imported with its populations and clients."
+msgstr "Esperimento di dating importato con le sue popolazioni e i suoi client."
+
+#: external/YInstantMessaging/ysocial_platform/im/upload.py
+msgid "Instant messaging experiment imported with its populations and clients."
+msgstr ""
+"Esperimento di messaggistica istantanea importato con le sue popolazioni "
+"e i suoi client."
+
+#: external/YRecruiting/ysocial_platform/recruiting/upload.py
+msgid "Recruiting experiment imported with its populations and clients."
+msgstr ""
+"Esperimento di recruiting importato con le sue popolazioni e i suoi "
+"client."

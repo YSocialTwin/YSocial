@@ -160,3 +160,14 @@ def ensure_experiment_schema(uri: str) -> None:
     from y_web.src.experiment.schema import ensure_experiment_schema_for_uri
 
     ensure_experiment_schema_for_uri(uri)
+
+
+def restore_uploaded_clients(
+    experiment: Any, exp_dir: str, register_population: Any = None
+) -> int:
+    """Recreate the populations and clients of an uploaded experiment from its files; returns how many clients."""
+    from y_web.routes.admin.sub.experiments._restore import (
+        restore_uploaded_clients as target,
+    )
+
+    return target(experiment, exp_dir, register_population)
