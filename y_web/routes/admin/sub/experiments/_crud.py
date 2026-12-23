@@ -3292,6 +3292,7 @@ def experiment_matrix():
             "product",
             "cross",
         }
+        num_copies = _matrix_parse_copies(request.form.get("num_copies"))
         failures = []
         source_exp = (
             db.session.scalars(select(Exps).filter_by(idexp=source_exp_id)).first()
@@ -3369,34 +3370,36 @@ def experiment_matrix():
                 source_exp,
                 overrides,
             )
-            base_candidate = new_exp_name
-            name_suffix_index = 2
-            while db.session.scalars(
-                select(Exps).filter_by(exp_name=new_exp_name)
-            ).first():
-                new_exp_name = f"{base_candidate[:40]}_{name_suffix_index}"
-                if len(new_exp_name) > 50:
-                    new_exp_name = new_exp_name[:50]
-                name_suffix_index += 1
-
-            success = _create_single_experiment_copy(
-                source_exp,
+            copy_names = _matrix_build_copy_names(
                 new_exp_name,
-                target_group,
-                config_variations=overrides,
-                exp_descr=new_exp_descr,
+                num_copies,
+                lambda name: db.session.scalars(
+                    select(Exps).filter_by(exp_name=name)
+                ).first()
+                is not None,
             )
-            if success:
-                created += 1
-            else:
-                failures.append(
-                    {
-                        "source": source_exp.exp_name,
-                        "target": new_exp_name,
-                        "reason": _matrix_describe_experiment_copy_failure(source_exp)
-                        or "copy helper returned False",
-                    }
+
+            for copy_name in copy_names:
+                success = _create_single_experiment_copy(
+                    source_exp,
+                    copy_name,
+                    target_group,
+                    config_variations=overrides,
+                    exp_descr=new_exp_descr,
                 )
+                if success:
+                    created += 1
+                else:
+                    failures.append(
+                        {
+                            "source": source_exp.exp_name,
+                            "target": copy_name,
+                            "reason": _matrix_describe_experiment_copy_failure(
+                                source_exp
+                            )
+                            or "copy helper returned False",
+                        }
+                    )
 
         if created:
             if failures:
@@ -3469,6 +3472,40 @@ def _build_copy_experiment_names(new_exp_name, num_copies):
         return [new_exp_name]
 
     return [f"{new_exp_name}_{i}" for i in range(1, num_copies + 1)]
+
+
+MATRIX_MAX_COPIES = 100
+
+
+def _matrix_parse_copies(raw):
+    """Return how many copies of each matrix configuration were asked for."""
+    try:
+        copies = int(str(raw).strip())
+    except (TypeError, ValueError):
+        return 1
+    return min(max(copies, 1), MATRIX_MAX_COPIES)
+
+
+def _matrix_build_copy_names(base_name, num_copies, is_taken, max_length=50):
+    """Return free names for the copies of one configuration.
+
+    One copy keeps the configuration's name (``name_2`` and so on when taken).
+    Several copies are ``name_1`` to ``name_N``; when any of those is taken, the
+    whole set moves to ``name_v2_1`` and so on, so that copies of different
+    configurations never share a name.
+    """
+    attempt = 1
+    while True:
+        mark = "" if attempt == 1 else (f"_{attempt}" if num_copies == 1 else f"_v{attempt}")
+        room = max_length - len(mark)
+        if num_copies > 1:
+            room -= len(f"_{num_copies}")
+        # A first attempt is already bounded; a marked one keeps 40 characters, as before.
+        stem = base_name[: min(room, 40) if mark else room]
+        names = _build_copy_experiment_names(f"{stem}{mark}", num_copies)
+        if not any(is_taken(name) for name in names):
+            return names
+        attempt += 1
 
 
 def _matrix_collect_experiment_groups(experiments):

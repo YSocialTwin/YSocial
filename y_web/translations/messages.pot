@@ -17,6 +17,18 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Generated-By: Babel 2.19.0\n"
 
+#: y_web/templates/admin/experiment_matrix.html:918
+msgid "Copies per configuration"
+msgstr ""
+
+#: y_web/templates/admin/experiment_matrix.html:898
+msgid "Experiments to generate:"
+msgstr ""
+
+#: y_web/templates/admin/experiment_matrix.html:919
+msgid "Named name_1, name_2, …"
+msgstr ""
+
 msgid "\"Who to follow\" algorithm shown to standard users by default"
 msgstr ""
 

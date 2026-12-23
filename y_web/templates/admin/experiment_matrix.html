@@ -446,6 +446,7 @@
     gap: 0.9rem;
     flex-wrap: wrap;
 }
+.matrix-copies,
 .matrix-generation-toggle {
     display: inline-flex;
     align-items: center;
@@ -456,19 +457,26 @@
     background: #f8fbff;
     min-width: 0;
 }
+.matrix-copies .label-stack,
 .matrix-generation-toggle .label-stack {
     display: flex;
     flex-direction: column;
     gap: 0.1rem;
 }
+.matrix-copies .label-title,
 .matrix-generation-toggle .label-title {
     font-size: 0.86rem;
     font-weight: 700;
     color: #1f2937;
 }
+.matrix-copies .label-subtitle,
 .matrix-generation-toggle .label-subtitle {
     font-size: 0.72rem;
     color: #64748b;
+}
+
+.matrix-copies input {
+    width: 5.5rem;
 }
 
 @media (max-width: 900px) {
@@ -887,6 +895,7 @@
                     <div class="matrix-footer-grid">
                         <div>
                             <div class="matrix-count">{{ _('Total configurations:') }} <span id="matrix-total-configs-inline">1</span></div>
+                            <div class="matrix-count">{{ _('Experiments to generate:') }} <span id="matrix-total-experiments">1</span></div>
                             <div class="matrix-hint">
                                 {{ _('Unlock a feature and provide alternative values. Turn Cartesian mode on to combine all enabled features; leave it off to generate independent variants one feature at a time.') }}
                             </div>
@@ -903,6 +912,13 @@
                                     <input type="checkbox" id="matrix-generation-toggle" class="matrix-switch-input">
                                     <span class="matrix-switch-track" aria-hidden="true"></span>
                                 </span>
+                            </label>
+                            <label class="matrix-copies">
+                                <span class="label-stack">
+                                    <span class="label-title">{{ _('Copies per configuration') }}</span>
+                                    <span class="label-subtitle">{{ _('Named name_1, name_2, …') }}</span>
+                                </span>
+                                <input type="number" id="matrix-num-copies" name="num_copies" class="input" value="1" min="1" max="100" step="1" inputmode="numeric" required>
                             </label>
                             <div style="min-width: 220px;">
                                 <button id="matrix-submit-btn" type="submit" class="button is-primary is-fullwidth" disabled>{{ _('Generate Experiments') }}</button>
@@ -1017,6 +1033,8 @@
     const payloadEl = document.getElementById('variation_payload');
     const generationToggle = document.getElementById('matrix-generation-toggle');
     const generationModeEl = document.getElementById('generation_mode');
+    const copiesEl = document.getElementById('matrix-num-copies');
+    const experimentsEl = document.getElementById('matrix-total-experiments');
 
     function parseMatrixValues(raw) {
         return raw
@@ -1256,6 +1274,10 @@
 
         if (totalEl) totalEl.textContent = String(total);
         if (totalInlineEl) totalInlineEl.textContent = String(total);
+        if (experimentsEl) {
+            const copies = parseInt(copiesEl ? copiesEl.value : '1', 10);
+            experimentsEl.textContent = String(total * Math.min(Math.max(copies || 1, 1), 100));
+        }
         if (warningEl) {
             warningEl.style.display = message ? 'block' : 'none';
             warningEl.textContent = message;
@@ -1359,6 +1381,9 @@
 
     if (generationToggle) {
         generationToggle.addEventListener('change', recalculateMatrix);
+    }
+    if (copiesEl) {
+        copiesEl.addEventListener('input', recalculateMatrix);
     }
 
     if (form) {
