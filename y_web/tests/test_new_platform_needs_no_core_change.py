@@ -451,7 +451,9 @@ def test_an_experiment_blocks_only_the_plugin_it_runs_on(monkeypatch):
     from y_web.routes.admin.sub.experiments import _external_runtimes as er
 
     def provider(key, runtime):
-        return SimpleNamespace(key=key, simulator_types=(runtime,), serves=lambda s, r=runtime: s == r)
+        return SimpleNamespace(
+            key=key, simulator_types=(runtime,), serves=lambda s, r=runtime: s == r
+        )
 
     hpc = provider("microblogging", "HPC")
     standard = provider("microblogging", "Standard")
@@ -462,6 +464,11 @@ def test_an_experiment_blocks_only_the_plugin_it_runs_on(monkeypatch):
     assert not er._group_runs(dating, running[0])
     assert not er._group_runs(standard, running[0])
 
-    for found, expected in ((hpc, running), (standard, []), (dating, []), (None, running)):
+    for found, expected in (
+        (hpc, running),
+        (standard, []),
+        (dating, []),
+        (None, running),
+    ):
         monkeypatch.setattr(er, "provider_of_repo", lambda spec, f=found: f)
         assert er._repo_active_experiments(object(), running) == expected
