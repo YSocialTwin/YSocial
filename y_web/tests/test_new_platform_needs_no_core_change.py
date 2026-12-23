@@ -444,3 +444,24 @@ def test_a_platform_gets_its_own_shared_blueprint_without_the_core_naming_it(
         routes.blueprint("zapi", url_prefix="/api/other")
     with pytest.raises(KeyError):
         routes.blueprint("unknown")
+
+
+def test_an_experiment_blocks_only_the_plugin_it_runs_on(monkeypatch):
+    """Being HPC does not make an experiment use the other HPC platforms, nor the Standard repository."""
+    from y_web.routes.admin.sub.experiments import _external_runtimes as er
+
+    def provider(key, runtime):
+        return SimpleNamespace(key=key, simulator_types=(runtime,), serves=lambda s, r=runtime: s == r)
+
+    hpc = provider("microblogging", "HPC")
+    standard = provider("microblogging", "Standard")
+    dating = provider("dating", "HPC")
+    running = [SimpleNamespace(platform_type="microblogging", simulator_type="HPC")]
+
+    assert er._group_runs(hpc, running[0])
+    assert not er._group_runs(dating, running[0])
+    assert not er._group_runs(standard, running[0])
+
+    for found, expected in ((hpc, running), (standard, []), (dating, []), (None, running)):
+        monkeypatch.setattr(er, "provider_of_repo", lambda spec, f=found: f)
+        assert er._repo_active_experiments(object(), running) == expected

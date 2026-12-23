@@ -110,7 +110,7 @@
                                             <option value="{{ release.tag }}">{{ release.tag }}{% if release.prerelease %} &middot; {{ _('prerelease') }}{% endif %}{% if release.name and release.name != release.tag %} &middot; {{ release.name }}{% endif %}</option>
                                             {% endfor %}{% else %}<option value="">{{ repo.release_error or _('No releases available') }}</option>{% endif %}
                                         </select>
-                                        <button type="submit" class="button is-solid primary-button" {% if active_experiments %}disabled{% endif %}>{{ _('Install') if not repo.installed else _('Update') }}</button>
+                                        <button type="submit" class="button is-solid primary-button" {% if repo.active_experiments %}disabled{% endif %}>{{ _('Install') if not repo.installed else _('Update') }}</button>
                                     </div>
                                     <details class="ext-alt" {% if not use_release %}open{% endif %}>
                                         <summary>{{ _('Alternative installation') }}</summary>

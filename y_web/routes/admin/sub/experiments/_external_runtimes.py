@@ -149,13 +149,11 @@ def _providers_of_group(group_key: str) -> list:
 
 
 def _group_runs(provider, exp) -> bool:
-    """Whether an experiment runs on the runtime of ``provider``: its platform on a runtime it serves, or any
-    experiment of the HPC runtime when ``provider`` is one (the HPC runtime hosts the others too).
+    """Whether an experiment runs on the runtime of ``provider``: its platform on a runtime it serves. Every
+    platform has its own runtime, HPC ones too: being HPC does not make an experiment use another platform's.
     """
     simulator = getattr(exp, "simulator_type", None)
-    if provider.key == exp.platform_type and provider.serves(simulator):
-        return True
-    return "HPC" in (provider.simulator_types or ()) and simulator == "HPC"
+    return provider.key == exp.platform_type and provider.serves(simulator)
 
 
 def _runtime_group_active_experiments(group_key: str) -> list[Exps]:
@@ -171,6 +169,18 @@ def _runtime_group_active_experiments(group_key: str) -> list[Exps]:
         (Exps.running == 1) | (Exps.exp_status == "active")
     )
     return [e for e in query.all() if any(_group_runs(p, e) for p in providers)]
+
+
+def _repo_active_experiments(spec, group_active: list | None = None) -> list:
+    """The running experiments that use the repository ``spec``: those of its own runtime. A repository that
+    registers no platform (a companion such as a client) counts for every running experiment of its group.
+    """
+    if group_active is None:
+        group_active = _runtime_group_active_experiments(spec.group)
+    provider = provider_of_repo(spec) if group_active else None
+    if provider is None:
+        return group_active
+    return [e for e in group_active if _group_runs(provider, e)]
 
 
 def _run_suite_schema_migration(repo_key: str) -> None:
@@ -555,7 +565,15 @@ def external_runtime_detail(entry_key: str):
     for key in member_keys:
         logs.extend(read_external_runtime_logs(limit=30, repo_key=key))
     logs.sort(key=lambda e: str(e.get("timestamp") or ""), reverse=True)
-    active = _runtime_group_active_experiments(repos[0]["group"])
+    group_active = _runtime_group_active_experiments(repos[0]["group"])
+    active = []
+    for repo in repos:
+        repo["active_experiments"] = (
+            _repo_active_experiments(runtime_spec(repo["key"]), group_active)
+            if group_active
+            else []
+        )
+        active += [e for e in repo["active_experiments"] if e not in active]
     return render_template(
         "admin/external_runtime_detail.html",
         entry=entry,
@@ -734,7 +752,7 @@ def _external_runtime_action_single(repo_key: str, action: str):
         "install",
         "sync",
     }:
-        active_experiments = _runtime_group_active_experiments(spec.group)
+        active_experiments = _repo_active_experiments(spec)
         if active_experiments:
             names = ", ".join(exp.exp_name for exp in active_experiments[:3])
             extra = (
