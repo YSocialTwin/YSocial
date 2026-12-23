@@ -3496,7 +3496,11 @@ def _matrix_build_copy_names(base_name, num_copies, is_taken, max_length=50):
     """
     attempt = 1
     while True:
-        mark = "" if attempt == 1 else (f"_{attempt}" if num_copies == 1 else f"_v{attempt}")
+        mark = (
+            ""
+            if attempt == 1
+            else (f"_{attempt}" if num_copies == 1 else f"_v{attempt}")
+        )
         room = max_length - len(mark)
         if num_copies > 1:
             room -= len(f"_{num_copies}")

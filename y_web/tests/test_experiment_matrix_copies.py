@@ -8,7 +8,9 @@ from y_web.routes.admin.sub.experiments._crud import (
     _matrix_parse_copies,
 )
 
-TEMPLATE = Path(__file__).resolve().parents[1] / "templates/admin/experiment_matrix.html"
+TEMPLATE = (
+    Path(__file__).resolve().parents[1] / "templates/admin/experiment_matrix.html"
+)
 
 
 def test_the_number_of_copies_is_a_bounded_positive_integer():
