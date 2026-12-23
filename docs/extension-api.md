@@ -14,9 +14,32 @@ own, and the old import paths keep working, so an extension can migrate one file
 
 ## Groups
 
-`access`, `agents`, `content`, `db`, `experiments`, `federation`, `i18n`, `interview`, `models`, `paths`, `platforms`,
-`runtime`, `settings`, `signup`. A group is loaded when first used, and importing it has no side effect (no
+`access`, `agents`, `content`, `db`, `experiments`, `federation`, `i18n`, `interview`, `models`, `notifications`,
+`paths`, `platforms`, `runtime`, `settings`, `signup`. A group is loaded when first used, and importing it has no side effect (no
 application, no file in the data folder).
+
+## Notifications (1.1)
+
+An extension adds to the bell of the admin panel and to `/admin/notifications`:
+
+```python
+from y_web.sdk.extensions import notifications
+
+nid = notifications.start(current_user.username, "My plugin: analysis", "Starting")
+if not notifications.update(nid, "Computing", done=3, total=20):
+    ...  # the user cancelled or deleted it: stop
+notifications.finish(nid, "Ready", link=url_for("my_plugin.results"))
+```
+
+`notify(username, title, message, status, link)` adds one that is already complete. A link is a path inside the
+application and shows as *Open*. The texts are stored as given: translate them before, in the language of the user.
+
+Every function needs an application context (from a thread: `with app.app_context():`) and commits in a session of
+its own. Work that a restart interrupted stays "processing": call `close_abandoned("My plugin")` once per process,
+and call `update` at least every few minutes while working, even with the same text.
+
+An extension that uses the group declares `"extension_api": "^1.1"`; one that can do without it imports it inside a
+`try` and keeps `^1.0`.
 
 ## Versions
 

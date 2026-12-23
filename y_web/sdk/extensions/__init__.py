@@ -7,7 +7,7 @@ code that already exists in the core: nothing here has logic of its own, and the
 in ``docs/extension-api.md`` and the surface is recorded in ``y_web/tests/data/sdk_extensions_api.json``.
 """
 
-EXTENSION_API = "1.0"
+EXTENSION_API = "1.1"
 
 MODULES = (
     "access",
@@ -19,6 +19,7 @@ MODULES = (
     "i18n",
     "interview",
     "models",
+    "notifications",
     "paths",
     "platforms",
     "runtime",

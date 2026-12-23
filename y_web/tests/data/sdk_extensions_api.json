@@ -1,5 +1,5 @@
 {
-  "extension_api": "1.0",
+  "extension_api": "1.1",
   "groups": {
     "access": {
       "check_privileges": {
@@ -274,6 +274,33 @@
       },
       "Websites": {
         "kind": "class"
+      }
+    },
+    "notifications": {
+      "close_abandoned": {
+        "kind": "forwarder",
+        "target": "y_web.src.system.plugin_notifications.close_abandoned",
+        "target_signature": "(title_prefix: 'str', older_than_seconds: 'int' = 300) -> 'int'"
+      },
+      "finish": {
+        "kind": "forwarder",
+        "target": "y_web.src.system.plugin_notifications.finish",
+        "target_signature": "(notification_id: 'int', message: 'str', ok: 'bool' = True, link: 'str' = '') -> 'bool'"
+      },
+      "notify": {
+        "kind": "forwarder",
+        "target": "y_web.src.system.plugin_notifications.create",
+        "target_signature": "(username: 'str', title: 'str', message: 'str' = '', status: 'str' = 'ready', link: 'str' = '')"
+      },
+      "start": {
+        "kind": "forwarder",
+        "target": "y_web.src.system.plugin_notifications.start",
+        "target_signature": "(username: 'str', title: 'str', message: 'str' = '')"
+      },
+      "update": {
+        "kind": "forwarder",
+        "target": "y_web.src.system.plugin_notifications.update",
+        "target_signature": "(notification_id: 'int', message: 'str', done: 'int' = None, total: 'int' = None) -> 'bool'"
       }
     },
     "paths": {

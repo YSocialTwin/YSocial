@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Extension API 1.1: `y_web.sdk.extensions.notifications` lets an extension add to the header bell and to `/admin/notifications` a complete notification or work followed by progress until it ends, with an optional *Open* link to a page of the application (see `docs/extension-api.md`).
+
 ## [4.1.0] - 2026-11-28
 
 ### Changed

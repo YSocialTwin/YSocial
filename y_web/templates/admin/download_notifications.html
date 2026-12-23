@@ -91,6 +91,12 @@
                                                 </a>
                                                 {% endif %}
 
+                                                {% if n.link_url %}
+                                                <a href="{{ n.link_url }}" class="button is-small is-info">
+                                                    {{ _('Open') }}
+                                                </a>
+                                                {% endif %}
+
                                                 {% if not n.is_read %}
                                                 <button class="button is-small" onclick="markRead({{ n.id }})">
                                                     {{ _('Mark read') }}

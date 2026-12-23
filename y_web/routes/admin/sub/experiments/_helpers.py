@@ -107,6 +107,7 @@ from y_web.src.system.miscellanea import (
     reload_current_user,
 )
 from y_web.src.system.path_utils import get_resource_path
+from y_web.src.system.plugin_notifications import LINK_MARKER_RE
 
 from ._blueprint import (
     _EXP_IDS_MARKER_RE,
@@ -967,6 +968,10 @@ def _serialize_download_notification(notification):
     clean_message, related_exp_ids = _extract_related_experiment_ids(
         notification.message
     )
+    link_match = LINK_MARKER_RE.search(clean_message)
+    link_url = link_match.group(1) if link_match else None
+    if link_match:
+        clean_message = LINK_MARKER_RE.sub("", clean_message).strip()
     progress = None
     progress_match = _PROGRESS_MARKER_RE.search(clean_message)
     if progress_match:
@@ -1027,6 +1032,7 @@ def _serialize_download_notification(notification):
         ),
         "action_url": action_url,
         "download_url": action_url,
+        "link_url": link_url,
         "related_experiments": related_experiments,
         "progress": progress,
     }

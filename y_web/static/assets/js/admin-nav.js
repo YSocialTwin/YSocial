@@ -238,6 +238,9 @@ function renderDownloadNotifications(items, unreadCount, avatars) {
             var action = item.action_url
                 ? '<a class="download-notification-link" href="' + item.action_url + '">' + YI18n.t('Download') + '</a>'
                 : '';
+            if (item.link_url) {
+                action += '<a class="download-notification-link" href="' + escapeHtml(item.link_url) + '">' + YI18n.t('Open') + '</a>';
+            }
             var relatedHtml = '';
             if (item.related_experiments && item.related_experiments.length > 0) {
                 var firstExp = item.related_experiments[0];
