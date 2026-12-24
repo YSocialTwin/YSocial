@@ -267,7 +267,9 @@ def run(config_path: Path, state_path: Path) -> int:
             return 0
 
     database = ExperimentDatabase(config.database.url)
-    executor = ActionExecutor(database)
+    executor = ActionExecutor(
+        database, stress_reward_config=config.client.stress_reward
+    )
     scheduler = ActivityProfileScheduler(config.client.simulation)
     loader = AgentSpecLoader()
     managed_agents = loader.load(
@@ -327,6 +329,9 @@ def run(config_path: Path, state_path: Path) -> int:
                     config.client.agent_type,
                     settings=config.client.agent_settings,
                     llm_client=llm,
+                )
+                executor = ActionExecutor(
+                    database, stress_reward_config=config.client.stress_reward
                 )
                 try:
                     connection.commit()
