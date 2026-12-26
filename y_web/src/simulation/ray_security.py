@@ -23,12 +23,14 @@ token: YWeb passes its environment to the processes it starts, and the entry poi
 
 from __future__ import annotations
 
+import contextlib
 import ipaddress
 import json
 import logging
 import os
 import secrets
 import socket
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -47,6 +49,24 @@ AUTH_TOKEN_ENV = "RAY_AUTH_TOKEN"
 AUTH_TOKEN_PATH_ENV = "RAY_AUTH_TOKEN_PATH"
 TOKEN_FILE = "auth_token"
 REGISTRY_FILE = "clusters.json"
+LOCK_FILE = "cluster.lock"
+MEMBERS_DIR = "members"
+KEEPER_LOG = "cluster_keeper.log"
+KEEPER_ENV = "YSOCIAL_RAY_KEEPER"  # "0": no keeper, the first server owns the cluster
+KEEPER_IDLE_ENV = (
+    "YSOCIAL_RAY_KEEPER_IDLE"  # seconds without servers before the keeper stops
+)
+KEEPER_IDLE_SECONDS = 300
+KEEPER_START_SECONDS = 120
+# ray.init() arguments that only make sense for whoever starts a cluster
+CLUSTER_OPTIONS = (
+    "num_cpus",
+    "num_gpus",
+    "resources",
+    "object_store_memory",
+    "_memory",
+    "_temp_dir",
+)
 
 
 class RayExposureError(RuntimeError):
@@ -400,7 +420,9 @@ def _reachable(address: str, timeout: float = 0.5) -> bool:
         return False
 
 
-def register_cluster(address: str, mode: Optional[str] = None) -> None:
+def register_cluster(
+    address: str, mode: Optional[str] = None, keeper: bool = False
+) -> None:
     """Record a cluster this process started, so later experiments of this installation can share it."""
     mode = mode or resolve_mode()
     try:
@@ -415,12 +437,16 @@ def register_cluster(address: str, mode: Optional[str] = None) -> None:
                 "started": time.time(),
             }
         )
+        if keeper:
+            entries[-1]["keeper"] = True
         _write_registry(entries)
     except OSError as exc:
         logger.warning("Could not record the Ray cluster %s: %s", address, exc)
 
 
-def find_reusable_cluster(mode: Optional[str] = None) -> Optional[str]:
+def find_reusable_cluster(
+    mode: Optional[str] = None, keeper_only: bool = False
+) -> Optional[str]:
     """Address of a live cluster started by this installation with the same mode, or None.
 
     Replaces ``ray.init(address="auto")``, which joins whatever cluster runs on the host, including one started
@@ -435,12 +461,199 @@ def find_reusable_cluster(mode: Optional[str] = None) -> Optional[str]:
         except OSError:
             pass
     for entry in reversed(alive):
+        if keeper_only and not entry.get("keeper"):
+            continue
         if entry.get("mode") != mode:
             continue
         if mode == LOCAL and not is_loopback_host(host_of(entry["address"])):
             continue
         return entry["address"]
     return None
+
+
+# ------------------------------------------------------------------------------------------- the cluster keeper
+#
+# The experiments of one installation share a Ray cluster. A cluster belongs to the process whose ``ray.init()``
+# started it and dies with that process, so it must not be an experiment server: stopping that one experiment
+# killed the actors of all the others ("Owner's node has crashed"). A small process of its own, the keeper,
+# starts the shared cluster and stays up as long as a server uses it.
+
+
+def keeper_supported() -> bool:
+    """POSIX installations running from source. Elsewhere the first server still owns the cluster."""
+    if (os.environ.get(KEEPER_ENV) or "").strip() == "0":
+        return False
+    return os.name == "posix" and not getattr(sys, "frozen", False)
+
+
+@contextlib.contextmanager
+def _cluster_lock():
+    """Serialise, across processes, joining the shared cluster and stopping it."""
+    import fcntl
+
+    path = ray_home() / LOCK_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a", encoding="utf-8") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def _process_alive(pid: int) -> bool:
+    try:
+        import psutil
+
+        return psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
+    except ImportError:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except OSError:
+            return True
+        return True
+    except Exception:  # no such process
+        return False
+
+
+def _add_member(address: str, namespace: Optional[str] = None) -> None:
+    """Record that this process uses the shared cluster at ``address``, in the Ray namespace ``namespace``."""
+    folder = ray_home() / MEMBERS_DIR
+    folder.mkdir(parents=True, exist_ok=True)
+    record = json.dumps({"address": address, "namespace": namespace})
+    (folder / str(os.getpid())).write_text(record, encoding="utf-8")
+
+
+def _members(address: str) -> Tuple[list, list]:
+    """``(alive, dead)`` records of :func:`_add_member` for ``address``, each ``(path, namespace)``."""
+    alive, dead = [], []
+    for path in (ray_home() / MEMBERS_DIR).glob("*"):
+        try:
+            pid = int(path.name)
+            record = json.loads(path.read_text(encoding="utf-8"))
+            if record.get("address") == address:
+                (alive if _process_alive(pid) else dead).append((path, record.get("namespace")))
+            elif not _process_alive(pid):
+                path.unlink()
+        except (OSError, ValueError, AttributeError):
+            continue
+    return alive, dead
+
+
+def _discard_actors(ray_module, namespace: str) -> None:
+    """Kill the named actors left in ``namespace`` by an experiment that stopped.
+
+    A detached actor (an LLM service, for instance) outlives the process that created it for as long as the
+    cluster runs, so a restarted experiment would find it again, with its old configuration and its memory.
+    """
+    try:
+        for entry in ray_module.util.list_named_actors(all_namespaces=True):
+            if entry.get("namespace") != namespace:
+                continue
+            try:
+                actor = ray_module.get_actor(entry["name"], namespace=namespace)
+                ray_module.kill(actor, no_restart=True)
+            except ValueError:  # already gone
+                pass
+    except Exception as exc:  # cleaning up must not stop a server
+        logger.warning("Could not discard the actors left in namespace %s: %s", namespace, exc)
+
+
+def _start_keeper(mode: str, options: dict) -> Optional[str]:
+    """Start a keeper and return the address of its cluster, or None. Call with the cluster lock held."""
+    # The launcher exits at once, so the keeper is nobody's child: terminating the process tree of an
+    # experiment server, or of YWeb, does not reach it.
+    launcher = (
+        "import subprocess, sys; "
+        "print(subprocess.Popen(sys.argv[1:], start_new_session=True, stdin=subprocess.DEVNULL, "
+        "stdout=sys.stderr, stderr=sys.stderr).pid)"
+    )
+    bootstrap = "import runpy, sys; runpy.run_path(sys.argv[1], run_name='__main__')"
+    payload = json.dumps({"mode": mode, "options": options})
+    log_path = ray_home() / KEEPER_LOG
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    command = [sys.executable, "-c", bootstrap, os.path.abspath(__file__), payload]
+    with open(log_path, "ab") as log:
+        launched = subprocess.run(
+            [sys.executable, "-c", launcher, *command],
+            stdout=subprocess.PIPE,
+            stderr=log,
+            timeout=60,
+            check=True,
+        )
+    pid = int(launched.stdout.split()[-1])
+    deadline = time.monotonic() + KEEPER_START_SECONDS
+    while time.monotonic() < deadline:
+        address = find_reusable_cluster(mode, keeper_only=True)
+        if address:
+            return address
+        if not _process_alive(pid):
+            break
+        time.sleep(0.5)
+    logger.warning("The Ray cluster keeper did not start: see %s", log_path)
+    return None
+
+
+def _shared_cluster(mode: str, options: dict, namespace: Optional[str] = None) -> Tuple[Optional[str], bool]:
+    """``(address, started)`` of the keeper's cluster, starting the keeper when none is running."""
+    try:
+        with _cluster_lock():
+            started = False
+            address = find_reusable_cluster(mode, keeper_only=True)
+            if address is None:
+                address = _start_keeper(mode, options)
+                started = True
+            if address:
+                _add_member(address, namespace)
+            return address, started
+    except (
+        OSError,
+        ValueError,
+        IndexError,
+        TypeError,
+        subprocess.SubprocessError,
+    ) as exc:
+        logger.warning("Could not use a Ray cluster keeper: %s", exc)
+        return None, False
+
+
+def run_keeper(payload: str) -> None:
+    """Own the shared cluster until no server has used it for a while."""
+    request = json.loads(payload)
+    configure_ray_security()
+    import ray
+
+    mode = request["mode"]
+    # get_actor() on an actor of an experiment whose code the keeper cannot import still returns a handle to kill,
+    # after logging a traceback for the class it could not load
+    logging.getLogger("ray._private.function_manager").setLevel(logging.CRITICAL)
+    context = ray.init(
+        include_dashboard=False, namespace="ysocial-cluster", **request["options"]
+    )
+    _check_or_shutdown(ray, context, mode)
+    address = context.address_info["address"]
+    register_cluster(address, mode, keeper=True)
+    print(f"Ray cluster keeper {os.getpid()}: cluster at {address}", flush=True)
+    idle = float(os.environ.get(KEEPER_IDLE_ENV) or KEEPER_IDLE_SECONDS)
+    used = time.monotonic()
+    while True:
+        time.sleep(min(5.0, max(0.2, idle / 5)))
+        with _cluster_lock():  # nobody can join while members are checked and their actors discarded
+            alive, dead = _members(address)
+            for namespace in {ns for _, ns in dead} - {ns for _, ns in alive}:
+                if namespace:
+                    _discard_actors(ray, namespace)
+            for path, _ in dead:
+                path.unlink(missing_ok=True)
+            if alive:
+                used = time.monotonic()
+            elif time.monotonic() - used >= idle:
+                _write_registry(e for e in _read_registry() if e.get("address") != address)
+                break
+    print(f"Ray cluster keeper {os.getpid()}: idle, stopping", flush=True)
+    ray.shutdown()
 
 
 # ------------------------------------------------------------------------------------------------ entry points
@@ -454,23 +667,35 @@ def init_server_cluster(
 ):
     """``ray.init`` for a server; returns ``(context, joined_existing)``.
 
-    Joins ``explicit_address`` when given, else a live cluster started by this installation, else starts a new one
-    (with ``new_cluster_kwargs`` such as ``num_cpus``) and records it. The result is checked with
-    :func:`assert_ray_exposure`; on failure Ray is shut down and :class:`RayExposureError` raised.
+    Joins ``explicit_address`` when given, else the cluster this installation shares. That cluster belongs to the
+    keeper (see above), started here when none is running with ``new_cluster_kwargs`` (such as ``num_cpus``). Where
+    no keeper is supported, a live cluster of the installation is joined or a new one started and recorded. The
+    result is checked with :func:`assert_ray_exposure`; on failure Ray is shut down and :class:`RayExposureError`
+    raised.
     """
     mode = resolve_mode()
     context = None
     joined = False
+    keeper_joined = False
     if explicit_address:
         check_address(explicit_address, mode)
         context = ray_module.init(address=explicit_address, **init_kwargs)
         joined = True
     else:
-        candidate = find_reusable_cluster(mode)
+        options = {
+            key: init_kwargs.pop(key) for key in CLUSTER_OPTIONS if key in init_kwargs
+        }
+        options.update(new_cluster_kwargs or {})
+        keeper = keeper_supported() and getattr(ray_module, "__name__", "") == "ray"
+        if keeper:
+            candidate, started = _shared_cluster(mode, options, init_kwargs.get("namespace"))
+        else:
+            candidate, started = find_reusable_cluster(mode), False
         if candidate:
             try:
                 context = ray_module.init(address=candidate, **init_kwargs)
-                joined = True
+                joined = not started
+                keeper_joined = keeper and joined
             except (
                 Exception
             ) as exc:  # the cluster went away between the check and the join
@@ -485,11 +710,22 @@ def init_server_cluster(
                     pass
                 context = None
         if context is None:
-            context = ray_module.init(**init_kwargs, **(new_cluster_kwargs or {}))
+            context = ray_module.init(**init_kwargs, **options)
             address = (getattr(context, "address_info", None) or {}).get("address")
-            if address:
+            # a cluster of one server is not offered to others when a keeper should own the shared one
+            if address and not keeper:
                 register_cluster(address, mode)
     _check_or_shutdown(ray_module, context, mode)
+    namespace = init_kwargs.get("namespace")
+    if keeper_joined and namespace:
+        with _cluster_lock():
+            others = [
+                ns
+                for path, ns in _members(context.address_info["address"])[0]
+                if path.name != str(os.getpid())
+            ]
+            if namespace not in others:  # restarted before the keeper noticed that it had stopped
+                _discard_actors(ray_module, namespace)
     return context, joined
 
 
@@ -511,3 +747,7 @@ def _check_or_shutdown(ray_module, context, mode: str) -> None:
         except Exception:
             pass
         raise
+
+
+if __name__ == "__main__":  # the keeper
+    run_keeper(sys.argv[-1])
