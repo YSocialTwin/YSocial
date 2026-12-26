@@ -22,9 +22,19 @@ def test_lines_come_last_first_whatever_the_block(tmp_path, block):
 
 def test_latest_summary_is_found_behind_many_action_lines(tmp_path):
     path = tmp_path / "c_client.log"
-    actions = [json.dumps({"message": "Agent action completed", "n": i}) for i in range(3000)]
+    actions = [
+        json.dumps({"message": "Agent action completed", "n": i}) for i in range(3000)
+    ]
     path.write_text(
-        "\n".join([_summary(1, 3), *actions, _summary(2, 5), *actions, '{"summary_type": "hourly", "da']),
+        "\n".join(
+            [
+                _summary(1, 3),
+                *actions,
+                _summary(2, 5),
+                *actions,
+                '{"summary_type": "hourly", "da',
+            ]
+        ),
         encoding="utf-8",
     )
     found = log_metrics.get_latest_hourly_summary_from_client_log(str(path))
