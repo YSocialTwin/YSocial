@@ -534,7 +534,9 @@ def _members(address: str) -> Tuple[list, list]:
             pid = int(path.name)
             record = json.loads(path.read_text(encoding="utf-8"))
             if record.get("address") == address:
-                (alive if _process_alive(pid) else dead).append((path, record.get("namespace")))
+                (alive if _process_alive(pid) else dead).append(
+                    (path, record.get("namespace"))
+                )
             elif not _process_alive(pid):
                 path.unlink()
         except (OSError, ValueError, AttributeError):
@@ -558,7 +560,9 @@ def _discard_actors(ray_module, namespace: str) -> None:
             except ValueError:  # already gone
                 pass
     except Exception as exc:  # cleaning up must not stop a server
-        logger.warning("Could not discard the actors left in namespace %s: %s", namespace, exc)
+        logger.warning(
+            "Could not discard the actors left in namespace %s: %s", namespace, exc
+        )
 
 
 def _start_keeper(mode: str, options: dict) -> Optional[str]:
@@ -596,7 +600,9 @@ def _start_keeper(mode: str, options: dict) -> Optional[str]:
     return None
 
 
-def _shared_cluster(mode: str, options: dict, namespace: Optional[str] = None) -> Tuple[Optional[str], bool]:
+def _shared_cluster(
+    mode: str, options: dict, namespace: Optional[str] = None
+) -> Tuple[Optional[str], bool]:
     """``(address, started)`` of the keeper's cluster, starting the keeper when none is running."""
     try:
         with _cluster_lock():
@@ -640,7 +646,9 @@ def run_keeper(payload: str) -> None:
     used = time.monotonic()
     while True:
         time.sleep(min(5.0, max(0.2, idle / 5)))
-        with _cluster_lock():  # nobody can join while members are checked and their actors discarded
+        with (
+            _cluster_lock()
+        ):  # nobody can join while members are checked and their actors discarded
             alive, dead = _members(address)
             for namespace in {ns for _, ns in dead} - {ns for _, ns in alive}:
                 if namespace:
@@ -650,7 +658,9 @@ def run_keeper(payload: str) -> None:
             if alive:
                 used = time.monotonic()
             elif time.monotonic() - used >= idle:
-                _write_registry(e for e in _read_registry() if e.get("address") != address)
+                _write_registry(
+                    e for e in _read_registry() if e.get("address") != address
+                )
                 break
     print(f"Ray cluster keeper {os.getpid()}: idle, stopping", flush=True)
     ray.shutdown()
@@ -688,7 +698,9 @@ def init_server_cluster(
         options.update(new_cluster_kwargs or {})
         keeper = keeper_supported() and getattr(ray_module, "__name__", "") == "ray"
         if keeper:
-            candidate, started = _shared_cluster(mode, options, init_kwargs.get("namespace"))
+            candidate, started = _shared_cluster(
+                mode, options, init_kwargs.get("namespace")
+            )
         else:
             candidate, started = find_reusable_cluster(mode), False
         if candidate:
@@ -724,7 +736,9 @@ def init_server_cluster(
                 for path, ns in _members(context.address_info["address"])[0]
                 if path.name != str(os.getpid())
             ]
-            if namespace not in others:  # restarted before the keeper noticed that it had stopped
+            if (
+                namespace not in others
+            ):  # restarted before the keeper noticed that it had stopped
                 _discard_actors(ray_module, namespace)
     return context, joined
 
