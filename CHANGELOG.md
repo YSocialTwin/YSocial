@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Experiment matrix: *Copies per configuration* (1–100) generates that many experiments of every configuration, named `name_1` … `name_N` (`name_v2_1` … when a name is already taken).
 - Extension API 1.1: `y_web.sdk.extensions.notifications` lets an extension add to the header bell and to `/admin/notifications` a complete notification or work followed by progress until it ends, with an optional *Open* link to a page of the application (see `docs/extension-api.md`).
 
+### Changed
+
+- HPC client logs are cheaper to read: the latest progress is taken from the end of the file, and only the summary lines are decoded.
+
 ## [4.1.0] - 2026-11-28
 
 ### Changed

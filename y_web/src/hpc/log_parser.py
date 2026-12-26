@@ -416,6 +416,9 @@ def parse_client_log_incremental(
                 line = line.strip()
                 if not line:
                     continue
+                # Of an HPC log only the summaries count: decoding every action line is wasted time.
+                if is_hpc and '"summary_type"' not in line:
+                    continue
 
                 try:
                     log_entry = json.loads(line)

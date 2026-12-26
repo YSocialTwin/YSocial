@@ -613,47 +613,50 @@ def get_latest_hourly_summary_from_client_log(client_log_path):
         return None
 
     try:
-        latest_hourly = None
-
-        with open(client_log_path, "r", encoding="utf-8") as f:
-            # Read all lines to find the latest hourly summary
-            for line in f:
-                line = line.strip()
-                if not line:
-                    continue
-
-                try:
-                    log_entry = json.loads(line)
-
-                    # Check if this is an hourly summary
-                    if log_entry.get("summary_type") == "hourly":
-                        # Extract the relevant fields
-                        day = log_entry.get("day")
-                        slot = log_entry.get("slot")
-
-                        if day is not None and slot is not None:
-                            elapsed_time = _elapsed_time_from_hourly_summary(
-                                day, slot, int(log_entry.get("slots_per_day") or 24)
-                            )
-
-                            latest_hourly = {
-                                "day": day,
-                                "slot": slot,
-                                "elapsed_time": elapsed_time,
-                            }
-                            # Keep reading to find the LATEST one
-
-                except json.JSONDecodeError:
-                    # Skip lines that aren't valid JSON
-                    continue
-
-        return latest_hourly
+        # From the end: the monitor asks every few seconds, and the log holds one line per
+        # action of every agent, so reading it all to keep the last summary is wasted time.
+        for line in _lines_from_the_end(client_log_path):
+            if b'"summary_type"' not in line:
+                continue
+            try:
+                log_entry = json.loads(line.decode("utf-8", errors="replace"))
+            except json.JSONDecodeError:
+                continue
+            if log_entry.get("summary_type") != "hourly":
+                continue
+            day = log_entry.get("day")
+            slot = log_entry.get("slot")
+            if day is None or slot is None:
+                continue
+            return {
+                "day": day,
+                "slot": slot,
+                "elapsed_time": _elapsed_time_from_hourly_summary(
+                    day, slot, int(log_entry.get("slots_per_day") or 24)
+                ),
+            }
+        return None
 
     except Exception as e:
         logger.error(
             f"Error reading client log file {client_log_path}: {e}", exc_info=True
         )
         return None
+
+
+def _lines_from_the_end(path, block_bytes: int = 65536):
+    """The lines of a file as bytes, last first, reading only as far back as asked."""
+    with open(path, "rb") as f:
+        position = f.seek(0, os.SEEK_END)
+        rest = b""
+        while position > 0:
+            size = min(block_bytes, position)
+            position -= size
+            f.seek(position)
+            lines = (f.read(size) + rest).split(b"\n")
+            rest = lines[0]  # may go on in the block before
+            yield from reversed(lines[1:])
+        yield rest
 
 
 def update_client_execution_from_log(client_id, client_log_path):
