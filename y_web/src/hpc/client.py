@@ -720,6 +720,11 @@ def start_hpc_client(exp, cli, population):
     env = build_subprocess_env()
     env.update(prompt_packs.launch_env(exp, cli))
 
+    # here and not earlier: the wait for the server can take minutes
+    from y_web.src.hpc.log_metrics import mark_client_log_restarted
+
+    mark_client_log_restarted(exp, exp_folder, cli.name)
+
     try:
         # Start the process with Popen
         if sys.platform.startswith("win"):

@@ -136,6 +136,43 @@ def _read_execution_log_tail(execution_log_path, tail_bytes: int = 65536):
     return lines, last_line
 
 
+def _append_restart_marker(log_path: str) -> bool:
+    """Append the restart marker to an execution log, if the file is there."""
+    if not os.path.isfile(log_path):
+        return False
+    marker = json.dumps({"level": "INFO", "message": _RESTART_MARKER}) + "\n"
+    try:
+        with open(log_path, "rb+") as f:
+            size = f.seek(0, os.SEEK_END)
+            prefix = b""
+            if size:
+                f.seek(size - 1)
+                if f.read(1) != b"\n":
+                    prefix = b"\n"
+            f.write(prefix + marker.encode("utf-8"))
+        return True
+    except OSError as exc:
+        logger.warning(f"Failed to mark execution log {log_path}: {exc}", exc_info=True)
+        return False
+
+
+def mark_client_log_restarted(exp, exp_folder: str, client_name: str) -> bool:
+    """
+    Mark the execution log of a client that is about to be started.
+
+    Whatever the previous process wrote (an error left by a stop or a restart of
+    YSocial) must not be read as a failure of the new one.
+    """
+    logs_dir = os.path.join(exp_folder, "logs")
+    path = os.path.join(logs_dir, f"{client_name}_execution.log")
+    if not os.path.isfile(path):
+        path = (
+            resolve_hpc_client_execution_log_path(exp, client_name, log_folder=logs_dir)
+            or path
+        )
+    return _append_restart_marker(path)
+
+
 def _mark_execution_logs_restarted(exp_id: int) -> int:
     """
     Append a restart marker to each execution log of an HPC experiment.
@@ -158,28 +195,11 @@ def _mark_execution_logs_restarted(exp_id: int) -> int:
         if not os.path.isdir(logs_dir):
             return 0
 
-        marker = json.dumps({"level": "INFO", "message": _RESTART_MARKER}) + "\n"
         marked = 0
         for entry_name in os.listdir(logs_dir):
             entry_path = os.path.join(logs_dir, entry_name)
-            if not entry_name.endswith("_execution.log") or not os.path.isfile(
-                entry_path
-            ):
-                continue
-            try:
-                with open(entry_path, "rb+") as f:
-                    size = f.seek(0, os.SEEK_END)
-                    prefix = b""
-                    if size:
-                        f.seek(size - 1)
-                        if f.read(1) != b"\n":
-                            prefix = b"\n"
-                    f.write(prefix + marker.encode("utf-8"))
-                marked += 1
-            except OSError as exc:
-                logger.warning(
-                    f"Failed to mark execution log {entry_path}: {exc}", exc_info=True
-                )
+            if entry_name.endswith("_execution.log"):
+                marked += _append_restart_marker(entry_path)
         return marked
     except Exception as exc:
         logger.warning(
@@ -831,6 +851,13 @@ def _mark_hpc_client_as_failed(exp_id, client_id, *, reason: str = "") -> bool:
         if not client:
             logger.warning(f"Client {client_id} not found while marking failure")
             return False
+
+        if client.pid:
+            # A client left alive would outlive the restart of its server and
+            # write its death in the log of the client that replaces it.
+            from y_web.src.hpc.client import stop_hpc_client
+
+            stop_hpc_client(client, terminal_state="failed")
 
         if client_exec:
             client_exec.terminal_state = "failed"

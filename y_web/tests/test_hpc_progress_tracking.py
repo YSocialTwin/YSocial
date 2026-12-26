@@ -277,8 +277,14 @@ def test_start_hpc_client_clears_stale_recycled_pid_and_restarts(monkeypatch):
         "y_web.src.simulation.server.detect_env_handler", lambda: "python"
     )
     monkeypatch.setattr("y_web.src.hpc.client.build_subprocess_env", lambda: {})
+    events = []
     monkeypatch.setattr(
-        "y_web.src.hpc.client.subprocess.Popen", lambda *a, **k: mock_process
+        "y_web.src.hpc.client.subprocess.Popen",
+        lambda *a, **k: events.append("popen") or mock_process,
+    )
+    monkeypatch.setattr(
+        "y_web.src.hpc.log_metrics.mark_client_log_restarted",
+        lambda _exp, _folder, name: events.append(f"mark {name}"),
     )
     monkeypatch.setattr("y_web.src.hpc.client.db.session.commit", lambda: None)
 
@@ -296,6 +302,8 @@ def test_start_hpc_client_clears_stale_recycled_pid_and_restarts(monkeypatch):
 
     assert process.pid == 88888
     assert mock_cli.pid == 88888
+    # the errors of the previous run are fenced off before the new process writes
+    assert events == [f"mark {mock_cli.name}", "popen"]
 
 
 def test_start_hpc_client_syncs_duration_from_matrix_config(monkeypatch, tmp_path):

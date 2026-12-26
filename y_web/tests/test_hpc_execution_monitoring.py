@@ -1031,6 +1031,45 @@ class TestHPCExecutionLogMonitoring:
             assert updated_client.pid is None
             assert updated_exec.terminal_state == "failed"
 
+    def test_a_client_marked_failed_is_not_left_running(self, app, db):
+        from y_web.src.hpc.log_metrics import _mark_hpc_client_as_failed
+        from y_web.src.models import Client, Exps, Population
+
+        with app.app_context():
+            exp = Exps(
+                exp_name="orphan",
+                exp_descr="Test",
+                platform_type="microblogging",
+                owner="test",
+                status=1,
+                running=1,
+                port=5003,
+                db_name="experiments_orphan",
+                simulator_type="HPC",
+                exp_status="active",
+            )
+            pop = Population(name="pop_orphan", descr="Test population", size=10)
+            db.session.add_all([exp, pop])
+            db.session.commit()
+            client = Client(
+                name="cd",
+                descr="Test client",
+                id_exp=exp.idexp,
+                population_id=pop.id,
+                status=1,
+                pid=4242,
+            )
+            db.session.add(client)
+            db.session.commit()
+
+            with patch("y_web.src.hpc.client.stop_hpc_client") as stop:
+                assert _mark_hpc_client_as_failed(exp.idexp, client.id, reason="test")
+            stop.assert_called_once()
+            assert stop.call_args.kwargs == {"terminal_state": "failed"}
+
+            updated = db.session.scalars(select(Client).filter_by(id=client.id)).first()
+            assert (updated.status, updated.pid) == (0, None)
+
     @patch("y_web.src.hpc.server.stop_hpc_server")
     def test_monitor_marks_unscheduled_dead_client_failed_without_stopping_experiment(
         self, mock_stop, app, db
