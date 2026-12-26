@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Likes and dislikes are counted whatever their case: the reactions of the HPC agents, stored as `LIKE`, now appear in the feeds, in the profiles and in the interview facts.
 - A connection that is opened but sends no request (browser preconnect, dropped VPN link) no longer freezes the web interface when the server handles one request at a time: it is closed after 5 seconds.
 
 ## [4.1.0] - 2026-11-28

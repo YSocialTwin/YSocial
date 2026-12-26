@@ -72,12 +72,17 @@ def reaction_is_isolated(user_id) -> bool:
     return _setting_on() and user_id in participant_user_ids()
 
 
+def reaction_is(kind: str):
+    """Filter matching the ``kind`` reactions whatever their case: the HPC agents store "LIKE"."""
+    return func.lower(Reactions.type) == kind
+
+
 def count_reactions(post_id, kind: str) -> int:
     """Number of ``kind`` ("like" / "dislike") reactions of ``post_id`` the current viewer sees."""
     query = (
         select(func.count())
         .select_from(Reactions)
-        .where(Reactions.post_id == post_id, Reactions.type == kind)
+        .where(Reactions.post_id == post_id, reaction_is(kind))
     )
     hidden = hidden_reactor_ids()
     if hidden:

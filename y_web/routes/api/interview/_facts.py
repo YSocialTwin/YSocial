@@ -9,6 +9,7 @@ from sqlalchemy import case, desc, func, or_, select
 
 from y_web import db, prompt_store
 from y_web.src.commons.ordering import seq_or_id
+from y_web.src.content.reaction_counts import reaction_is
 from y_web.src.models import (
     AdminInterviewMessage,
     Exps,
@@ -212,10 +213,8 @@ def _get_reaction_counts_for_posts(post_ids: List[int]) -> Dict[int, Dict[str, i
         q = (
             db.session.query(
                 Reactions.post_id.label("post_id"),
-                func.sum(case((Reactions.type == "like", 1), else_=0)).label("likes"),
-                func.sum(case((Reactions.type == "dislike", 1), else_=0)).label(
-                    "dislikes"
-                ),
+                func.sum(case((reaction_is("like"), 1), else_=0)).label("likes"),
+                func.sum(case((reaction_is("dislike"), 1), else_=0)).label("dislikes"),
             )
             .filter(Reactions.post_id.in_(ids))
             .group_by(Reactions.post_id)

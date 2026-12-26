@@ -132,3 +132,16 @@ def test_the_new_setting_is_known_and_off_by_default():
     from y_web.src.experiment.frontend_defaults import DEFAULT_SETTINGS
 
     assert DEFAULT_SETTINGS["isolate_participant_reactions"] is False
+
+
+def test_reactions_count_whatever_their_case(world):
+    """The HPC agents store "LIKE", the participants "like"."""
+    with world.app.app_context():
+        db.session.add(
+            Reactions(
+                round=1, user_id=world.users["bot"], post_id=world.post, type="LIKE"
+            )
+        )
+        db.session.commit()
+        assert rc.count_reactions(world.post, "like") == 4
+        assert rc.count_reactions(world.post, "dislike") == 1

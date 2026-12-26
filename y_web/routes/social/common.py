@@ -54,6 +54,7 @@ from y_web.src.content.cover_images import (
     normalize_cover_image_url,
     random_cover_image_url,
 )
+from y_web.src.content.reaction_counts import reaction_is
 from y_web.src.data_access import (
     count_followees,
     count_followers,
@@ -371,12 +372,12 @@ def profile_logged(exp_id, user_id, page=1, mode="recent"):
     total_likes = db.session.scalar(
         select(func.count())
         .select_from(Reactions)
-        .filter_by(user_id=user_id, type="like")
+        .where(Reactions.user_id == user_id, reaction_is("like"))
     )
     total_dislikes = db.session.scalar(
         select(func.count())
         .select_from(Reactions)
-        .filter_by(user_id=user_id, type="dislike")
+        .where(Reactions.user_id == user_id, reaction_is("dislike"))
     )
     total_articles = db.session.scalar(
         select(func.count())

@@ -12,7 +12,7 @@ from sqlalchemy import desc, func, or_, select
 
 from y_web import db
 from y_web.src.commons.ordering import seq_or_id
-from y_web.src.content.reaction_counts import count_reactions
+from y_web.src.content.reaction_counts import count_reactions, reaction_is
 from y_web.src.models import (
     Admin_users,
     Agent,
@@ -479,13 +479,13 @@ def get_user_recent_posts(
     elif mode == "liked":
         posts = (
             Post.query.join(Reactions, Reactions.post_id == Post.id)
-            .filter(Reactions.type == "like", Reactions.user_id == user_id)
+            .filter(reaction_is("like"), Reactions.user_id == user_id)
             .order_by(desc(seq_or_id(Post)))
         ).paginate(page=page, per_page=per_page, error_out=False)
     elif mode == "disliked":
         posts = (
             Post.query.join(Reactions, Reactions.post_id == Post.id)
-            .filter(Reactions.type == "dislike", Reactions.user_id == user_id)
+            .filter(reaction_is("dislike"), Reactions.user_id == user_id)
             .order_by(desc(seq_or_id(Post)))
         ).paginate(page=page, per_page=per_page, error_out=False)
     elif mode == "shares":
