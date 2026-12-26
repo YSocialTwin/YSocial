@@ -159,7 +159,12 @@ def start_app(
         threaded = os.name == "nt"
     else:
         threaded = flag.strip().lower() in ("1", "true", "yes", "on")
-    app.run(debug=debug, host=host, port=port, threaded=threaded)
+    options = {}
+    if not threaded:
+        from y_web.src.system.request_handler import IdleConnectionRequestHandler
+
+        options["request_handler"] = IdleConnectionRequestHandler
+    app.run(debug=debug, host=host, port=port, threaded=threaded, **options)
 
 
 def _start_windows_stop_watcher():

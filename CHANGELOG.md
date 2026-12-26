@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - HPC client logs are cheaper to read: the latest progress is taken from the end of the file, and only the summary lines are decoded.
 
+### Fixed
+
+- A connection that is opened but sends no request (browser preconnect, dropped VPN link) no longer freezes the web interface when the server handles one request at a time: it is closed after 5 seconds.
+
 ## [4.1.0] - 2026-11-28
 
 ### Changed
