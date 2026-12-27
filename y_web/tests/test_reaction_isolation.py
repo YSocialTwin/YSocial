@@ -145,3 +145,16 @@ def test_reactions_count_whatever_their_case(world):
         db.session.commit()
         assert rc.count_reactions(world.post, "like") == 4
         assert rc.count_reactions(world.post, "dislike") == 1
+
+
+def test_the_reactions_of_the_agents_are_grouped_as_like_and_dislike(world):
+    with world.app.app_context():
+        for kind in ("LOVE", "LAUGH", "ANGRY", "SAD", "IGNORE"):
+            db.session.add(
+                Reactions(
+                    round=1, user_id=world.users["bot"], post_id=world.post, type=kind
+                )
+            )
+        db.session.commit()
+        assert rc.count_reactions(world.post, "like") == 5
+        assert rc.count_reactions(world.post, "dislike") == 3

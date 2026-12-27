@@ -20,6 +20,11 @@ from y_web import db
 from y_web.src.models import Admin_users, Reactions, User_mgmt
 
 PARTICIPANT_ROLES = ("user", "student")
+# The frontend offers like and dislike; the agents also react with other words (stored in upper case)
+REACTION_GROUPS = {
+    "like": ("like", "love", "laugh"),
+    "dislike": ("dislike", "angry", "sad"),
+}
 _CACHE = "_ys_isolated_reactors"
 
 
@@ -73,8 +78,8 @@ def reaction_is_isolated(user_id) -> bool:
 
 
 def reaction_is(kind: str):
-    """Filter matching the ``kind`` reactions whatever their case: the HPC agents store "LIKE"."""
-    return func.lower(Reactions.type) == kind
+    """Filter matching the reactions shown as ``kind`` ("like" / "dislike"), whatever their case."""
+    return func.lower(Reactions.type).in_(REACTION_GROUPS.get(kind, (kind,)))
 
 
 def count_reactions(post_id, kind: str) -> int:
